@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "505877085448",
+    "firebase_url": "https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "capstone-3a6a7",
+    "storage_bucket": "capstone-3a6a7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:505877085448:android:8aa255ada98583892c80bd",
+        "android_client_info": {
+          "package_name": "com.example.capstone"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "505877085448-crrl9d6d87v5qg27lcd0s67qv00bhk03.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.capstone",
+            "certificate_hash": "1dc61cd6ddf9cb668fe22f5c20deb1d345015955"
+          }
+        },
+        {
+          "client_id": "505877085448-poge33nu0gkoo4ji7dl8ic3004dsi29c.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBF2efF7UTiZjR41kOW2ecsTyWKnKGwPQw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "505877085448-poge33nu0gkoo4ji7dl8ic3004dsi29c.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

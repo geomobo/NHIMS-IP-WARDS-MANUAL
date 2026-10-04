@@ -1,0 +1,134 @@
+<androidx.constraintlayout.widget.ConstraintLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        xmlns:tools="http://schemas.android.com/tools"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/white">
+
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@drawable/bg_form"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/textView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/sign_in"
+            android:textAlignment="center"
+            android:textSize="32sp"
+            android:textAllCaps="true"
+            android:textColor="@color/light_red"
+            android:fontFamily="@font/tilt_warp"
+            android:layout_marginTop="50dp"/>
+
+        <ImageView
+            android:id="@+id/imageView"
+            android:layout_width="match_parent"
+            android:layout_height="204dp"
+            app:srcCompat="@drawable/transparent_logo" />
+
+        <TextView
+            android:id="@+id/textView3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/email"
+            android:layout_marginTop="20dp"
+            android:textColor="@color/white"
+            android:fontFamily="@font/tilt_warp"
+            android:paddingStart="35dp"
+            android:paddingEnd="0dp"
+            android:textSize="24sp"/>
+
+        <EditText
+            android:id="@+id/et_mail"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginStart="32dp"
+            android:layout_marginEnd="32dp"
+            android:background="@drawable/corners1"
+            android:hint="@string/email"
+            android:paddingStart="12dp"
+            android:paddingEnd="0dp"
+            android:inputType="textEmailAddress"
+            android:textColorHint="@color/black"
+            android:textColor="@color/black"
+            android:fontFamily="@font/tilt_neon"
+            android:ems="10"
+            />
+
+        <TextView
+            android:id="@+id/textView4"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/password"
+            android:layout_marginTop="18dp"
+            android:textColor="@color/white"
+            android:fontFamily="@font/tilt_warp"
+            android:paddingStart="32dp"
+            android:paddingEnd="0dp"
+            android:textSize="25sp"/>
+
+        <EditText
+            android:id="@+id/et_password"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:ems="10"
+            android:inputType="textPassword"
+            android:hint="@string/password"
+            android:layout_marginTop="8dp"
+            android:layout_marginStart="32dp"
+            android:textColorHint="@color/black"
+            android:textColor="@color/black"
+            android:layout_marginEnd="32dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="0dp"
+            android:background="@drawable/corners1"/>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_signin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginStart="32dp"
+            android:layout_marginEnd="32dp"
+            android:text="@string/sign_in"
+            android:fontFamily="@font/tilt_warp"
+            android:textSize="18sp"
+            android:background="@drawable/corners"
+            android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_google"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginStart="32dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="32dp"
+            android:background="@drawable/corners1"
+            android:drawableStart="@drawable/google_icon"
+            android:fontFamily="@font/tilt_warp"
+            android:padding="12dp"
+            android:paddingStart="32dp"
+            android:paddingEnd="32dp"
+            android:text="@string/sign_in_with_google"
+            android:textColor="@color/black" />
+
+        <TextView
+            android:id="@+id/hyperlink"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/didn_t_have_an_account_sign_up"
+            android:textAlignment="center"
+            android:layout_marginTop="20dp"
+            android:textColor="@color/white"/>
+
+
+    </LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
