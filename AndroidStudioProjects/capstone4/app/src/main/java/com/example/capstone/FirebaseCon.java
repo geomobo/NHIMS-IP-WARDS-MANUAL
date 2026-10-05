@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import android.util.Log;
 
 import com.google.common.util.concurrent.ListenableFuture;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.ai.java.GenerativeModelFutures;
 import com.google.firebase.ai.type.Content;
 import com.google.firebase.ai.type.GenerateContentResponse;
@@ -203,50 +204,56 @@ public class FirebaseCon {
 
     // --- AUTHENTICATION ---
 
-    // Signup logic for both standard forms and Google OAuth
+    // Signup logic using Firebase Authentication and Realtime Database user profile
     public void registerUser(String email, String credential, String provider, register_callback callback) {
-        // Quick check to stop duplicate emails
-        root.child("users").orderByChild("email").equalTo(email).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    callback.onFailure("An account with this email already exists.");
-                } else {
-                    String userID = root.child("users").push().getKey();
-                    if (userID != null) {
-                        HashMap<String, Object> userMap = new HashMap<>();
-                        userMap.put("email", email);
-                        userMap.put("provider", provider);
-                        userMap.put("hasAccepted", false);
-
-                        if ("manual".equals(provider)) {
+        if ("manual".equals(provider)) {
+            FirebaseAuth.getInstance().createUserWithEmailAndPassword(email, credential)
+                    .addOnCompleteListener(task -> {
+                        if (task.isSuccessful() && task.getResult() != null && task.getResult().getUser() != null) {
+                            String userID = task.getResult().getUser().getUid();
+                            HashMap<String, Object> userMap = new HashMap<>();
                             userMap.put("userID", userID);
-                            // Encrypt pass before storing anywhere
-                            String hashedPassword = BCrypt.hashpw(credential, BCrypt.gensalt(12));
-                            userMap.put("password", hashedPassword);
-                        } else if ("google".equals(provider)) {
-                            userMap.put("googleID", credential);
+                            userMap.put("email", email);
+                            userMap.put("provider", provider);
+                            userMap.put("hasAccepted", false);
+
+                            root.child("users").child(userID).setValue(userMap)
+                                    .addOnSuccessListener(aVoid -> {
+                                        FirebaseAuth.getInstance().signOut();
+                                        callback.onSuccess();
+                                    })
+                                    .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+                        } else {
+                            String err = task.getException() != null ? task.getException().getMessage() : "Registration failed.";
+                            callback.onFailure(err);
                         }
+                    });
+        } else if ("google".equals(provider)) {
+            String userID = FirebaseAuth.getInstance().getCurrentUser() != null ?
+                    FirebaseAuth.getInstance().getCurrentUser().getUid() : null;
 
-                        // Create actual record in DB
-                        root.child("users").child(userID).setValue(userMap)
-                                .addOnSuccessListener(aVoid -> callback.onSuccess())
-                                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
-                    } else {
-                        callback.onFailure("Could not generate a unique user ID.");
-                    }
-                }
-            }
+            if (userID != null) {
+                HashMap<String, Object> userMap = new HashMap<>();
+                userMap.put("userID", userID);
+                userMap.put("email", email);
+                userMap.put("provider", provider);
+                userMap.put("googleID", credential);
+                userMap.put("hasAccepted", false);
 
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                callback.onFailure("Database connection error: " + error.getMessage());
+                root.child("users").child(userID).setValue(userMap)
+                        .addOnSuccessListener(aVoid -> {
+                            FirebaseAuth.getInstance().signOut();
+                            callback.onSuccess();
+                        })
+                        .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+            } else {
+                callback.onFailure("Google authentication state not found.");
             }
-        });
+        }
     }
 
 
-    // Spin up new room for host
+    // Spin up new room for host with collision safeguard
     public void roomhost(String hostid, String activityType, room_creation_callback callback) {
         if (hostid == null || hostid.trim().isEmpty()) {
             if (callback != null) {
@@ -255,33 +262,96 @@ public class FirebaseCon {
             return;
         }
 
-        String roomCode = room_code_generation.generateRoomCode();
+        generateUniqueRoomAndSave(hostid, activityType, 0, callback);
+    }
 
-        if (roomCode == null || roomCode.trim().isEmpty()) {
+    private void generateUniqueRoomAndSave(String hostid, String activityType, int attemptCount, room_creation_callback callback) {
+        if (attemptCount >= 10) {
             if (callback != null) {
-                callback.onFailure("Failed to generate room code. Please try again.");
+                callback.onFailure("Unable to generate a unique room code. Please try again.");
             }
             return;
         }
 
-        HashMap<String, Object> roomMap = new HashMap<>();
-        roomMap.put("hostID", hostid);
-        roomMap.put("roomCode", roomCode);
-        roomMap.put("activityType", activityType);
-        roomMap.put("Status", "active");
-        roomMap.put("timestamp", System.currentTimeMillis());
+        String roomCode = room_code_generation.generateRoomCode();
+        if (roomCode == null || roomCode.trim().isEmpty()) {
+            if (callback != null) {
+                callback.onFailure("Failed to generate room code.");
+            }
+            return;
+        }
 
-        root.child("rooms").child(roomCode).setValue(roomMap)
-                .addOnSuccessListener(avoid -> callback.onSuccess(roomCode, activityType))
-                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+        // Check if room code already exists in Firebase Database
+        root.child("rooms").child(roomCode).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (snapshot.exists()) {
+                    String status = snapshot.child("Status").getValue(String.class);
+                    Long timestamp = snapshot.child("timestamp").getValue(Long.class);
+
+                    // If room exists and is still active / unexpired, retry generation
+                    boolean isActive = "active".equalsIgnoreCase(status);
+                    boolean isNotExpired = timestamp != null && (System.currentTimeMillis() - timestamp <= ROOM_LIFESPAN_MS);
+
+                    if (isActive && isNotExpired) {
+                        generateUniqueRoomAndSave(hostid, activityType, attemptCount + 1, callback);
+                        return;
+                    }
+                }
+
+                // Room code is available or old room expired -> Safe to create
+                HashMap<String, Object> roomMap = new HashMap<>();
+                roomMap.put("hostID", hostid);
+                roomMap.put("roomCode", roomCode);
+                roomMap.put("activityType", activityType);
+                roomMap.put("Status", "active");
+                roomMap.put("timestamp", System.currentTimeMillis());
+
+                root.child("rooms").child(roomCode).setValue(roomMap)
+                        .addOnSuccessListener(avoid -> {
+                            if (callback != null) {
+                                callback.onSuccess(roomCode, activityType);
+                            }
+                        })
+                        .addOnFailureListener(e -> {
+                            if (callback != null) {
+                                callback.onFailure(e.getMessage());
+                            }
+                        });
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                if (callback != null) {
+                    callback.onFailure("Database error: " + error.getMessage());
+                }
+            }
+        });
     }
 
-    // Pull room metadata once
+    // Default room lifespan: 24 hours (24 * 60 * 60 * 1000 ms)
+    public static final long ROOM_LIFESPAN_MS = 24 * 60 * 60 * 1000L;
+
+    // Pull room metadata once and check if active/expired
     public void roomDetails(String roomCode, room_creation_callback callback) {
         root.child("rooms").child(roomCode).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 if (snapshot.exists()) {
+                    String status = snapshot.child("Status").getValue(String.class);
+                    Long timestamp = snapshot.child("timestamp").getValue(Long.class);
+
+                    if (status != null && !"active".equalsIgnoreCase(status)) {
+                        callback.onFailure("Room is no longer active.");
+                        return;
+                    }
+
+                    if (timestamp != null && (System.currentTimeMillis() - timestamp > ROOM_LIFESPAN_MS)) {
+                        root.child("rooms").child(roomCode).child("Status").setValue("expired");
+                        callback.onFailure("Room code has expired.");
+                        return;
+                    }
+
                     String rCode = snapshot.child("roomCode").getValue(String.class);
                     String activityType = snapshot.child("activityType").getValue(String.class);
                     callback.onSuccess(rCode, activityType);
@@ -297,13 +367,29 @@ public class FirebaseCon {
         });
     }
 
-    // Check code validity before letting student enter
+    // Check code validity and lifespan before letting student enter
     public void roomJoin(String roomCode, room_creation_callback callback) {
         String upperCode = roomCode != null ? roomCode.toUpperCase().trim() : "";
         root.child("rooms").child(upperCode).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 if (snapshot.exists()) {
+                    String status = snapshot.child("Status").getValue(String.class);
+                    Long timestamp = snapshot.child("timestamp").getValue(Long.class);
+
+                    // Check if room status is active
+                    if (status != null && !"active".equalsIgnoreCase(status)) {
+                        callback.onFailure("This room session is no longer active.");
+                        return;
+                    }
+
+                    // Check if room lifespan has expired
+                    if (timestamp != null && (System.currentTimeMillis() - timestamp > ROOM_LIFESPAN_MS)) {
+                        root.child("rooms").child(upperCode).child("Status").setValue("expired");
+                        callback.onFailure("This room code has expired.");
+                        return;
+                    }
+
                     String rCode = snapshot.child("roomCode").getValue(String.class);
                     String activityType = snapshot.child("activityType").getValue(String.class);
 
@@ -323,6 +409,13 @@ public class FirebaseCon {
                 callback.onFailure(error.getMessage());
             }
         });
+    }
+
+    // Method for host to manually close/end a room session
+    public void closeRoom(String roomCode) {
+        if (roomCode != null && !roomCode.isEmpty()) {
+            root.child("rooms").child(roomCode).child("Status").setValue("closed");
+        }
     }
 
     // --- QUIZZES ---

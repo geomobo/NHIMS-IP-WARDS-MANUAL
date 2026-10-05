@@ -250,7 +250,9 @@ public class presentation_activity extends AppCompatActivity {
             @Override
             public void onSuccess(String response) {
                 timeoutHandler.removeCallbacks(timeoutRunnable);
-                Log.d("GEMINI", "Response: " + response);
+                if (BuildConfig.DEBUG) {
+                    Log.d("GEMINI", "Response received successfully.");
+                }
                 processGeminiResponse(response, query);
             }
 

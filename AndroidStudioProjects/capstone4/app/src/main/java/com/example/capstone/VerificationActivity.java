@@ -18,8 +18,10 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.ValueEventListener;
 
 import org.json.JSONObject;
+import org.mindrot.jbcrypt.BCrypt;
 
 import java.security.SecureRandom;
+import java.util.HashMap;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -31,6 +33,9 @@ public class VerificationActivity extends AppCompatActivity {
 
     private static final String TAG = "EMAILJS_DEBUG";
     private static final String EMAILJS_URL = "https://api.emailjs.com/api/v1.0/email/send";
+
+    private static final long CODE_EXPIRATION_MS = 5 * 60 * 1000L; // 5 minutes
+    private static final int MAX_ATTEMPTS = 5;
 
     private EditText etCode;
     private Button btnVerify;
@@ -77,15 +82,23 @@ public class VerificationActivity extends AppCompatActivity {
     }
 
     private void generateAndSendCode() {
-        Log.d(TAG, "Generating verification code for: " + email);
+        Log.d(TAG, "Generating secure 2FA code for: " + email);
 
         int number = secureRandom.nextInt(1000000);
         String code = String.format("%06d", number);
 
-        userRef.child("verificationCode")
-                .setValue(code)
+        // Securely hash 2FA code with BCrypt so plain text is NEVER stored in database
+        String hashedCode = BCrypt.hashpw(code, BCrypt.gensalt(10));
+
+        HashMap<String, Object> verifyData = new HashMap<>();
+        verifyData.put("codeHash", hashedCode);
+        verifyData.put("createdAt", System.currentTimeMillis());
+        verifyData.put("attempts", 0);
+
+        userRef.child("verificationData")
+                .setValue(verifyData)
                 .addOnSuccessListener(aVoid -> {
-                    Log.d(TAG, "Code saved successfully to Firebase.");
+                    Log.d(TAG, "Hashed 2FA code saved to Firebase.");
                     sendEmailAutomated(email, code);
                 })
                 .addOnFailureListener(e -> {
@@ -108,25 +121,15 @@ public class VerificationActivity extends AppCompatActivity {
                 String publicKey = BuildConfig.EMAILJS_PUBLIC_KEY;
                 String privateKey = BuildConfig.EMAILJS_PRIVATE_KEY;
 
-                if (TextUtils.isEmpty(serviceId)) {
-                    throw new Exception("EMAILJS_SERVICE_ID is empty.");
-                }
-                if (TextUtils.isEmpty(templateId)) {
-                    throw new Exception("EMAILJS_TEMPLATE_ID is empty.");
-                }
-                if (TextUtils.isEmpty(publicKey)) {
-                    throw new Exception("EMAILJS_PUBLIC_KEY is empty.");
-                }
-                if (TextUtils.isEmpty(privateKey)) {
-                    throw new Exception("EMAILJS_PRIVATE_KEY is empty.");
+                if (TextUtils.isEmpty(serviceId) || TextUtils.isEmpty(templateId) ||
+                        TextUtils.isEmpty(publicKey) || TextUtils.isEmpty(privateKey)) {
+                    throw new Exception("Email service credentials not configured.");
                 }
 
                 JSONObject payload = new JSONObject();
                 payload.put("service_id", serviceId);
                 payload.put("template_id", templateId);
                 payload.put("user_id", publicKey);
-
-                // Required when EmailJS API access is in strict mode.
                 payload.put("accessToken", privateKey);
 
                 JSONObject templateParams = new JSONObject();
@@ -134,7 +137,6 @@ public class VerificationActivity extends AppCompatActivity {
                 templateParams.put("code", code);
 
                 payload.put("template_params", templateParams);
-
 
                 RequestBody body = RequestBody.create(
                         payload.toString(),
@@ -148,14 +150,7 @@ public class VerificationActivity extends AppCompatActivity {
                         .build();
 
                 try (Response response = client.newCall(request).execute()) {
-                    int statusCode = response.code();
                     boolean success = response.isSuccessful();
-                    String responseBody = response.body() != null
-                            ? response.body().string()
-                            : "No response body";
-
-                    Log.d(TAG, "HTTP Status: " + statusCode);
-                    Log.d(TAG, "Response: " + responseBody);
 
                     runOnUiThread(() -> {
                         if (success) {
@@ -165,7 +160,6 @@ public class VerificationActivity extends AppCompatActivity {
                                     Toast.LENGTH_SHORT
                             ).show();
                         } else {
-                            Log.e(TAG, "EmailJS failed. Status: " + statusCode + " | Body: " + responseBody);
                             Toast.makeText(
                                     VerificationActivity.this,
                                     "Failed to send verification code.",
@@ -200,14 +194,37 @@ public class VerificationActivity extends AppCompatActivity {
             return;
         }
 
-        userRef.child("verificationCode")
+        userRef.child("verificationData")
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        String correctCode = snapshot.getValue(String.class);
+                        if (!snapshot.exists()) {
+                            Toast.makeText(VerificationActivity.this, "No active verification code found. Please resend.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
 
-                        if (correctCode != null && input.equals(correctCode)) {
-                            userRef.child("verificationCode").removeValue();
+                        String hashedCode = snapshot.child("codeHash").getValue(String.class);
+                        Long createdAt = snapshot.child("createdAt").getValue(Long.class);
+                        Integer attemptsObj = snapshot.child("attempts").getValue(Integer.class);
+                        int attempts = attemptsObj != null ? attemptsObj : 0;
+
+                        // 1. Expiration Check (5 minutes)
+                        if (createdAt == null || (System.currentTimeMillis() - createdAt > CODE_EXPIRATION_MS)) {
+                            userRef.child("verificationData").removeValue();
+                            Toast.makeText(VerificationActivity.this, "Verification code expired. Please resend a new code.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        // 2. Brute-force Prevention (max 5 attempts)
+                        if (attempts >= MAX_ATTEMPTS) {
+                            userRef.child("verificationData").removeValue();
+                            Toast.makeText(VerificationActivity.this, "Too many failed attempts. Code invalidated.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        // 3. BCrypt Hash Comparison
+                        if (hashedCode != null && BCrypt.checkpw(input, hashedCode)) {
+                            userRef.child("verificationData").removeValue();
 
                             sm.loginSession(userId, email);
 
@@ -222,11 +239,16 @@ public class VerificationActivity extends AppCompatActivity {
                             startActivity(intent);
                             finish();
                         } else {
-                            Toast.makeText(
-                                    VerificationActivity.this,
-                                    "Invalid verification code",
-                                    Toast.LENGTH_SHORT
-                            ).show();
+                            int newAttempts = attempts + 1;
+                            userRef.child("verificationData").child("attempts").setValue(newAttempts);
+
+                            int remaining = MAX_ATTEMPTS - newAttempts;
+                            if (remaining > 0) {
+                                Toast.makeText(VerificationActivity.this, "Invalid code. " + remaining + " attempts remaining.", Toast.LENGTH_SHORT).show();
+                            } else {
+                                userRef.child("verificationData").removeValue();
+                                Toast.makeText(VerificationActivity.this, "Too many failed attempts. Code invalidated.", Toast.LENGTH_LONG).show();
+                            }
                         }
                     }
 

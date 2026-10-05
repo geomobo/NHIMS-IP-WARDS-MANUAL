@@ -19,18 +19,21 @@ import com.google.android.gms.auth.api.signin.GoogleSignInClient;
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.tasks.Task;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
-import org.mindrot.jbcrypt.BCrypt;
+import java.util.HashMap;
 
 public class signin_activity extends AppCompatActivity {
 
     private session_manager sm;
-    private FirebaseCon firebaseCon;
 
     private final ActivityResultLauncher<Intent> googleSignInlauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -54,7 +57,6 @@ public class signin_activity extends AppCompatActivity {
         setContentView(R.layout.sign_in_activity);
 
         sm = new session_manager(this);
-        firebaseCon = new FirebaseCon();
         ActionBarUtils.hide(this);
 
         if (sm.isloggedin()) {
@@ -74,73 +76,78 @@ public class signin_activity extends AppCompatActivity {
         btn_signin.setOnClickListener(view -> {
             String mail = et_mail.getText().toString().trim();
             String password = et_password.getText().toString().trim();
-            DatabaseReference root = FirebaseDatabase.getInstance("https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app/").getReference("users");
 
             if (mail.isEmpty() || password.isEmpty()) {
                 Toast.makeText(this, "Please fill all the fields", Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            root.orderByChild("email").equalTo(mail).addListenerForSingleValueEvent(new ValueEventListener() {
-                @Override
-                public void onDataChange(@NonNull DataSnapshot snapshot) {
-                    if (snapshot.exists()) {
-                        for (DataSnapshot ds : snapshot.getChildren()) {
-                            String provider = ds.child("provider").getValue(String.class);
+            FirebaseAuth.getInstance().signInWithEmailAndPassword(mail, password)
+                    .addOnCompleteListener(this, task -> {
+                        if (task.isSuccessful() && FirebaseAuth.getInstance().getCurrentUser() != null) {
+                            String userId = FirebaseAuth.getInstance().getCurrentUser().getUid();
 
-                            // Check if account was created via Google
-                            if ("google".equals(provider)) {
-                                Toast.makeText(signin_activity.this, "This email is registered via Google. Please sign in with Google.", Toast.LENGTH_LONG).show();
-                                return;
-                            }
+                            DatabaseReference userRef = FirebaseDatabase.getInstance("https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app/")
+                                    .getReference("users").child(userId);
 
-                            String db_hash = ds.child("password").getValue(String.class);
+                            userRef.addListenerForSingleValueEvent(new ValueEventListener() {
+                                @Override
+                                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                                    if (snapshot.exists()) {
+                                        Boolean hasAccepted = snapshot.child("hasAccepted").getValue(Boolean.class);
+                                        Boolean is2FAEnabled = snapshot.child("twoFactorEnabled").getValue(Boolean.class);
 
-                            if (db_hash != null && BCrypt.checkpw(password, db_hash)) {
-                                Boolean hasAccepted = ds.child("hasAccepted").getValue(Boolean.class);
-                                String userId = ds.getKey();
-
-                                if (hasAccepted != null && hasAccepted) {
-                                    // CHECK FOR 2FA
-                                    Boolean is2FAEnabled = ds.child("twoFactorEnabled").getValue(Boolean.class);
-                                    if (is2FAEnabled != null && is2FAEnabled) {
-                                        Intent intent = new Intent(signin_activity.this, VerificationActivity.class);
-                                        intent.putExtra("userId", userId);
-                                        intent.putExtra("email", mail);
-                                        startActivity(intent);
+                                        if (hasAccepted != null && hasAccepted) {
+                                            if (is2FAEnabled != null && is2FAEnabled) {
+                                                Intent intent = new Intent(signin_activity.this, VerificationActivity.class);
+                                                intent.putExtra("userId", userId);
+                                                intent.putExtra("email", mail);
+                                                startActivity(intent);
+                                            } else {
+                                                sm.loginSession(userId, mail);
+                                                Intent intent = new Intent(signin_activity.this, main_activity.class);
+                                                startActivity(intent);
+                                            }
+                                            finish();
+                                        } else {
+                                            Intent intent = new Intent(signin_activity.this, eula_activity.class);
+                                            intent.putExtra("userId", userId);
+                                            startActivity(intent);
+                                            finish();
+                                        }
                                     } else {
-                                        sm.loginSession(userId, mail);
-                                        Intent intent = new Intent(signin_activity.this, main_activity.class);
-                                        startActivity(intent);
-                                    }
-                                    finish();
-                                } else {
-                                    Intent intent = new Intent(signin_activity.this, eula_activity.class);
-                                    intent.putExtra("userId", userId);
-                                    startActivity(intent);
-                                    finish();
-                                }
-                                return;
-                            }
-                        }
-                        Toast.makeText(signin_activity.this, "Invalid password", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(signin_activity.this, "User does not exist", Toast.LENGTH_SHORT).show();
-                    }
-                }
+                                        HashMap<String, Object> userMap = new HashMap<>();
+                                        userMap.put("userID", userId);
+                                        userMap.put("email", mail);
+                                        userMap.put("provider", "manual");
+                                        userMap.put("hasAccepted", false);
 
-                @Override
-                public void onCancelled(@NonNull DatabaseError error) {
-                    Log.e("ERROR", error.getMessage());
-                }
-            });
+                                        userRef.setValue(userMap).addOnSuccessListener(aVoid -> {
+                                            Intent intent = new Intent(signin_activity.this, eula_activity.class);
+                                            intent.putExtra("userId", userId);
+                                            startActivity(intent);
+                                            finish();
+                                        });
+                                    }
+                                }
+
+                                @Override
+                                public void onCancelled(@NonNull DatabaseError error) {
+                                    Log.e("ERROR", error.getMessage());
+                                }
+                            });
+                        } else {
+                            String errorMsg = task.getException() != null ? task.getException().getMessage() : "Authentication failed";
+                            Toast.makeText(signin_activity.this, errorMsg, Toast.LENGTH_SHORT).show();
+                        }
+                    });
         });
 
         // GOOGLE SIGN IN INITIATION
         btn_google.setOnClickListener(view -> {
             GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                     .requestEmail()
-                    .requestIdToken("505877085448-d79b860irqedavs4591n7aegolhplmb2.apps.googleusercontent.com")
+                    .requestIdToken(getString(R.string.default_web_client_id))
                     .build();
 
             GoogleSignInClient signInClient = GoogleSignIn.getClient(this, gso);
@@ -156,85 +163,74 @@ public class signin_activity extends AppCompatActivity {
 
     // GOOGLE SIGN IN RESPONSE HANDLER
     public void handleGoogleSignIn(GoogleSignInAccount account) {
-        String googleID = account.getId();
-        String email = account.getEmail();
+        String idToken = account.getIdToken();
+        if (idToken == null) {
+            Toast.makeText(this, "Failed to retrieve Google authentication token", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-        DatabaseReference usersRef = FirebaseDatabase.getInstance("https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app/")
-                .getReference("users");
+        AuthCredential credential = GoogleAuthProvider.getCredential(idToken, null);
+        FirebaseAuth.getInstance().signInWithCredential(credential)
+                .addOnCompleteListener(this, task -> {
+                    if (task.isSuccessful() && FirebaseAuth.getInstance().getCurrentUser() != null) {
+                        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+                        String userId = user.getUid();
+                        String email = user.getEmail() != null ? user.getEmail() : account.getEmail();
 
-        // Search by EMAIL first to detect duplicate manual registrations
-        usersRef.orderByChild("email").equalTo(email).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    for (DataSnapshot ds : snapshot.getChildren()) {
-                        String provider = ds.child("provider").getValue(String.class);
+                        DatabaseReference userRef = FirebaseDatabase.getInstance("https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app/")
+                                .getReference("users").child(userId);
 
-                        // Prevent login if this email was originally created with password credentials
-                        if ("manual".equals(provider)) {
-                            Toast.makeText(signin_activity.this, "This email is registered with a password. Please sign in using your email and password.", Toast.LENGTH_LONG).show();
-                            return;
-                        }
+                        userRef.addListenerForSingleValueEvent(new ValueEventListener() {
+                            @Override
+                            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                                if (snapshot.exists()) {
+                                    Boolean hasAccepted = snapshot.child("hasAccepted").getValue(Boolean.class);
+                                    Boolean is2FAEnabled = snapshot.child("twoFactorEnabled").getValue(Boolean.class);
 
-                        // Existing Google User -> Proceed
-                        Boolean hasAccepted = ds.child("hasAccepted").getValue(Boolean.class);
-                        String userId = ds.getKey();
-
-                        if (hasAccepted != null && hasAccepted) {
-                            // CHECK FOR 2FA
-                            Boolean is2FAEnabled = ds.child("twoFactorEnabled").getValue(Boolean.class);
-                            if (is2FAEnabled != null && is2FAEnabled) {
-                                Intent intent = new Intent(signin_activity.this, VerificationActivity.class);
-                                intent.putExtra("userId", userId);
-                                intent.putExtra("email", email);
-                                startActivity(intent);
-                            } else {
-                                sm.loginSession(userId, email);
-                                startActivity(new Intent(signin_activity.this, main_activity.class));
-                            }
-                        } else {
-                            Intent intent = new Intent(signin_activity.this, eula_activity.class);
-                            intent.putExtra("userId", userId);
-                            intent.putExtra("googleID", googleID);
-                            startActivity(intent);
-                        }
-                        finish();
-                    }
-                } else {
-                    // New User -> Register via FirebaseCon using Callback
-                    firebaseCon.registerUser(email, googleID, "google", new FirebaseCon.register_callback() {
-                        @Override
-                        public void onSuccess() {
-                            // Query once more to get the newly created user ID
-                            usersRef.orderByChild("email").equalTo(email).addListenerForSingleValueEvent(new ValueEventListener() {
-                                @Override
-                                public void onDataChange(@NonNull DataSnapshot newSnap) {
-                                    for (DataSnapshot ds : newSnap.getChildren()) {
+                                    if (hasAccepted != null && hasAccepted) {
+                                        if (is2FAEnabled != null && is2FAEnabled) {
+                                            Intent intent = new Intent(signin_activity.this, VerificationActivity.class);
+                                            intent.putExtra("userId", userId);
+                                            intent.putExtra("email", email);
+                                            startActivity(intent);
+                                        } else {
+                                            sm.loginSession(userId, email);
+                                            startActivity(new Intent(signin_activity.this, main_activity.class));
+                                        }
+                                    } else {
                                         Intent intent = new Intent(signin_activity.this, eula_activity.class);
-                                        intent.putExtra("userId", ds.getKey());
-                                        intent.putExtra("googleID", googleID);
+                                        intent.putExtra("userId", userId);
+                                        intent.putExtra("googleID", account.getId());
+                                        startActivity(intent);
+                                    }
+                                    finish();
+                                } else {
+                                    HashMap<String, Object> userMap = new HashMap<>();
+                                    userMap.put("userID", userId);
+                                    userMap.put("email", email);
+                                    userMap.put("provider", "google");
+                                    userMap.put("googleID", account.getId());
+                                    userMap.put("hasAccepted", false);
+
+                                    userRef.setValue(userMap).addOnSuccessListener(aVoid -> {
+                                        Intent intent = new Intent(signin_activity.this, eula_activity.class);
+                                        intent.putExtra("userId", userId);
+                                        intent.putExtra("googleID", account.getId());
                                         startActivity(intent);
                                         finish();
-                                    }
+                                    });
                                 }
+                            }
 
-                                @Override
-                                public void onCancelled(@NonNull DatabaseError error) {}
-                            });
-                        }
-
-                        @Override
-                        public void onFailure(String message) {
-                            Toast.makeText(signin_activity.this, message, Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                }
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                Log.e("DATABASE_ERROR", error.getMessage());
-            }
-        });
+                            @Override
+                            public void onCancelled(@NonNull DatabaseError error) {
+                                Log.e("DATABASE_ERROR", error.getMessage());
+                            }
+                        });
+                    } else {
+                        String errorMsg = task.getException() != null ? task.getException().getMessage() : "Google Authentication failed";
+                        Toast.makeText(signin_activity.this, errorMsg, Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 }

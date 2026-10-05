@@ -5,16 +5,29 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-
-import java.util.concurrent.TimeUnit;
 
 public class Gemini_services {
 
@@ -24,15 +37,18 @@ public class Gemini_services {
     }
 
     private static final String GEMINI_API_KEY = BuildConfig.GEMINI_API_KEY;
-    // Use gemini-3.5-flash as you want
     private static final String MODEL = "gemini-3.5-flash";
-    // Remove the API key from URL - use header instead
     private static final String API_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
 
+    // Daily rate limit per user (3 requests per day on free tier)
+    public static final int MAX_DAILY_REQUESTS = 3;
+
+    private final Context context;
     private final OkHttpClient client;
     private final Handler mainHandler;
 
     public Gemini_services(Context context) {
+        this.context = context;
         this.client = new OkHttpClient.Builder()
                 .connectTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
@@ -40,11 +56,9 @@ public class Gemini_services {
                 .build();
         this.mainHandler = new Handler(Looper.getMainLooper());
 
-        String maskedKey = GEMINI_API_KEY != null && GEMINI_API_KEY.length() > 8 ?
-                GEMINI_API_KEY.substring(0, 8) + "..." : "INVALID_OR_NULL";
-        Log.d("GEMINI_INIT", "API Key: " + maskedKey);
-        Log.d("GEMINI_INIT", "Model: " + MODEL);
-        Log.d("GEMINI_INIT", "URL: " + API_URL);
+        if (BuildConfig.DEBUG) {
+            Log.d("GEMINI_INIT", "Model: " + MODEL);
+        }
     }
 
     public void askGemini(String promptText, gemini_callback callback) {
@@ -56,6 +70,69 @@ public class Gemini_services {
             return;
         }
 
+        // Enforce user rate limit check before executing API call
+        checkUsageAndExecute(promptText, callback);
+    }
+
+    private void checkUsageAndExecute(String promptText, gemini_callback callback) {
+        session_manager sm = new session_manager(context);
+        String currentUserId = sm.getUserID();
+
+        if (currentUserId == null && FirebaseAuth.getInstance().getCurrentUser() != null) {
+            currentUserId = FirebaseAuth.getInstance().getCurrentUser().getUid();
+        }
+
+        if (currentUserId == null) {
+            mainHandler.post(() -> callback.onFailure("GEMINI_LIMIT_REACHED: Please sign in to use AI features."));
+            return;
+        }
+
+        final String userId = currentUserId;
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        DatabaseReference usageRef = FirebaseDatabase
+                .getInstance("https://capstone-3a6a7-default-rtdb.asia-southeast1.firebasedatabase.app")
+                .getReference("users").child(userId).child("geminiUsage");
+
+        usageRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                String lastDate = snapshot.child("lastDate").getValue(String.class);
+                Integer currentCount = snapshot.child("count").getValue(Integer.class);
+
+                int count = 0;
+                if (todayDate.equals(lastDate) && currentCount != null) {
+                    count = currentCount;
+                }
+
+                if (count >= MAX_DAILY_REQUESTS) {
+                    Log.w("GEMINI_LIMIT", "User " + userId + " reached daily Gemini limit (" + count + "/" + MAX_DAILY_REQUESTS + ")");
+                    mainHandler.post(() -> callback.onFailure("GEMINI_LIMIT_REACHED: Daily limit of " + MAX_DAILY_REQUESTS + " AI generations reached. Please try again tomorrow."));
+                    return;
+                }
+
+                // Increment usage counter in database
+                int newCount = count + 1;
+                HashMap<String, Object> updateMap = new HashMap<>();
+                updateMap.put("count", newCount);
+                updateMap.put("lastDate", todayDate);
+
+                usageRef.setValue(updateMap).addOnSuccessListener(aVoid -> {
+                    executeGeminiApiCall(promptText, callback);
+                }).addOnFailureListener(e -> {
+                    Log.e("GEMINI_LIMIT", "Failed to update usage count: " + e.getMessage());
+                    executeGeminiApiCall(promptText, callback);
+                });
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                Log.e("GEMINI_LIMIT", "Database error checking limit: " + error.getMessage());
+                executeGeminiApiCall(promptText, callback);
+            }
+        });
+    }
+
+    private void executeGeminiApiCall(String promptText, gemini_callback callback) {
         new Thread(() -> {
             try {
                 JSONObject jsonPayload = new JSONObject();
@@ -77,7 +154,6 @@ public class Gemini_services {
                         MediaType.parse("application/json; charset=utf-8")
                 );
 
-                // Use x-goog-api-key header instead of URL parameter
                 Request request = new Request.Builder()
                         .url(API_URL)
                         .addHeader("x-goog-api-key", GEMINI_API_KEY)
@@ -91,7 +167,9 @@ public class Gemini_services {
 
                 if (response.isSuccessful() && response.body() != null) {
                     String responseString = response.body().string();
-                    Log.d("GEMINI_RESP", "Response: " + responseString);
+                    if (BuildConfig.DEBUG) {
+                        Log.d("GEMINI_RESP", "Content received successfully.");
+                    }
 
                     try {
                         JSONObject jsonResponse = new JSONObject(responseString);
