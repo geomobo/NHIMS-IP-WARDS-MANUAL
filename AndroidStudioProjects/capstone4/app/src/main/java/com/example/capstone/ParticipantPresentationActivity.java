@@ -19,7 +19,9 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,6 +52,10 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
     private RadioGroup optionsRadioGroup;
     private EditText etOpenAnswer;
 
+    private int currentQuizCorrectIndex = -1;
+    private String currentQuizCorrectAnswerStr = null;
+    private final List<String> currentOptionTexts = new ArrayList<>();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -66,7 +72,6 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
         if (loggedUserId != null && !loggedUserId.isEmpty()) {
             participantId = loggedUserId;
         } else {
-            // Generate persistent participant session ID for guests
             participantId = getSharedPreferences("AppPrefs", MODE_PRIVATE)
                     .getString("PARTICIPANT_ID", null);
             if (participantId == null) {
@@ -81,6 +86,27 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
         initViews();
         Nav_handler.nav(this, "history");
         listenToRoomUpdates();
+        registerParticipantPresence();
+    }
+
+    private void registerParticipantPresence() {
+        if (roomRef == null || participantId == null) return;
+
+        DatabaseReference pRef = roomRef.child("participants").child(participantId);
+
+        String name = sm != null ? sm.getUsername() : null;
+        if (name == null || name.trim().isEmpty()) {
+            name = "Participant " + (participantId.length() > 6 ? participantId.substring(0, 6) : participantId);
+        }
+
+        Map<String, Object> pMap = new HashMap<>();
+        pMap.put("userID", participantId);
+        pMap.put("name", name);
+        pMap.put("status", "online");
+        pMap.put("joinedAt", System.currentTimeMillis());
+
+        pRef.setValue(pMap);
+        pRef.child("status").onDisconnect().setValue("offline");
     }
 
     private void initViews() {
@@ -125,12 +151,10 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 if (!snapshot.exists()) return;
 
-                // 0. Check if session is still active
                 String status = snapshot.child("Status").getValue(String.class);
                 if ("inactive".equalsIgnoreCase(status)) {
                     Toast.makeText(ParticipantPresentationActivity.this, "The host has ended this session.", Toast.LENGTH_LONG).show();
                     
-                    // Clear the session locally for the participant
                     session_manager sm = new session_manager(ParticipantPresentationActivity.this);
                     sm.createSession(null);
 
@@ -138,7 +162,6 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 1. Sync current slide index safely
                 Object rawIndex = snapshot.child("currentSlideIndex").getValue();
                 int newIndex = 0;
                 if (rawIndex instanceof Number) {
@@ -147,20 +170,16 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
                 
                 if (newIndex != currentSlideIndex || tvParticipantSlideTitle.getText().toString().isEmpty()) {
                     currentSlideIndex = newIndex;
-                    android.util.Log.d("PARTICIPANT_SYNC", "Syncing to Slide Index: " + currentSlideIndex);
                 }
 
-                // 2. Sync slide list and progress track
                 DataSnapshot slidesSnap = snapshot.child("slides");
                 if (!slidesSnap.exists()) {
-                     android.util.Log.w("PARTICIPANT_SYNC", "Slides missing in DB");
                      return;
                 }
 
                 long totalSlidesCount = slidesSnap.getChildrenCount();
                 setupParticipantProgressTrack((int) totalSlidesCount);
 
-                // 3. Fetch and display the current slide
                 DataSnapshot slideSnap = slidesSnap.child(String.valueOf(currentSlideIndex));
                 if (slideSnap.exists()) {
                     SlideModel slide = slideSnap.getValue(SlideModel.class);
@@ -172,7 +191,6 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
                         tvParticipantSlideNumberBg.setText(formattedIndex);
                         tvParticipantSlideNumberBg.setVisibility(View.VISIBLE);
 
-                        // 4. Interaction Logic
                         String finalModuleType = null;
                         DataSnapshot activeModuleSnap = snapshot.child("activeModule");
                         if (activeModuleSnap.exists()) {
@@ -237,28 +255,75 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
 
         String question = moduleData.child("question").getValue(String.class);
         if (question == null) {
-            // Fallback if the node itself is the question string
             question = moduleData.getValue(String.class);
         }
         tvModuleQuestion.setText(question != null ? question : "");
 
+        currentQuizCorrectIndex = -1;
+        currentQuizCorrectAnswerStr = null;
+        currentOptionTexts.clear();
+
+        if ("quiz".equals(moduleType)) {
+            DataSnapshot correctIndexSnap = moduleData.child("correctAnswerIndex");
+            if (correctIndexSnap.exists()) {
+                Object val = correctIndexSnap.getValue();
+                if (val instanceof Number) {
+                    currentQuizCorrectIndex = ((Number) val).intValue();
+                } else if (val instanceof String) {
+                    try {
+                        currentQuizCorrectIndex = Integer.parseInt((String) val);
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+
+            DataSnapshot correctStrSnap = moduleData.child("correctAnswer");
+            if (correctStrSnap.exists()) {
+                Object val = correctStrSnap.getValue();
+                if (val instanceof String) {
+                    currentQuizCorrectAnswerStr = (String) val;
+                } else if (val instanceof Number) {
+                    currentQuizCorrectIndex = ((Number) val).intValue();
+                }
+            }
+
+            // Fallback for legacy slides created before correctAnswerIndex was added
+            if (currentQuizCorrectIndex == -1 && currentQuizCorrectAnswerStr == null) {
+                currentQuizCorrectIndex = 0;
+            }
+        }
+
         if ("poll".equals(moduleType) || "quiz".equals(moduleType)) {
-            tvModuleTypeBadge.setText("poll".equals(moduleType) ? "ACTIVE POLL" : "ACTIVE QUIZ");
-            tvModuleTypeBadge.setBackgroundColor("poll".equals(moduleType) ? 0xFF1B602A : 0xFFD97706);
+            boolean isQuiz = "quiz".equals(moduleType);
+            tvModuleTypeBadge.setText(isQuiz ? "⚡ BIBLE QUIZ — 1 POINT" : "📊 PUBLIC POLL");
+            tvModuleTypeBadge.setBackgroundColor(isQuiz ? 0xFFD97706 : 0xFF1B602A);
 
             optionsRadioGroup = new RadioGroup(this);
             optionsRadioGroup.setOrientation(RadioGroup.VERTICAL);
 
             DataSnapshot optionsSnap = moduleData.child("options");
+            if (!optionsSnap.exists()) {
+                optionsSnap = moduleData.child("choices");
+            }
+
+            char choiceLetter = 'A';
+            int index = 0;
             for (DataSnapshot opt : optionsSnap.getChildren()) {
                 String optionText = opt.getValue(String.class);
                 if (optionText != null) {
+                    currentOptionTexts.add(optionText);
                     RadioButton rb = new RadioButton(this);
-                    rb.setText(optionText);
+                    rb.setId(View.generateViewId());
+                    rb.setTag(index);
+                    
+                    String displayText = isQuiz ? (choiceLetter + ". " + optionText) : optionText;
+                    rb.setText(displayText);
                     rb.setTextColor(0xFFFFFFFF);
-                    rb.setTextSize(14);
-                    rb.setPadding(12, 12, 12, 12);
+                    rb.setTextSize(15);
+                    rb.setPadding(20, 16, 20, 16);
+
                     optionsRadioGroup.addView(rb);
+                    index++;
+                    choiceLetter++;
                 }
             }
             dynamicOptionsContainer.addView(optionsRadioGroup);
@@ -291,15 +356,87 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
                         if (snapshot.exists()) {
                             btnSubmitResponse.setVisibility(View.GONE);
                             tvSubmittedStatus.setVisibility(View.VISIBLE);
+
+                            if (optionsRadioGroup != null) {
+                                for (int i = 0; i < optionsRadioGroup.getChildCount(); i++) {
+                                    optionsRadioGroup.getChildAt(i).setEnabled(false);
+                                }
+                            }
+
+                            if ("quiz".equals(activeModuleType)) {
+                                Boolean isCorrect = snapshot.child("isCorrect").getValue(Boolean.class);
+                                String userAns = snapshot.child("answer").getValue(String.class);
+
+                                if (isCorrect != null && isCorrect) {
+                                    tvSubmittedStatus.setText("🎉 CORRECT ANSWER! (+1 Point)\nYour Choice: " + (userAns != null ? userAns : ""));
+                                    tvSubmittedStatus.setBackgroundColor(0xFF166534); // Dark Green
+                                    tvSubmittedStatus.setTextColor(0xFF4ADE80); // Bright Green
+                                    tvSubmittedStatus.setPadding(24, 20, 24, 20);
+                                } else {
+                                    String correctText = "";
+                                    if (currentQuizCorrectIndex >= 0 && currentQuizCorrectIndex < currentOptionTexts.size()) {
+                                        char letter = (char) ('A' + currentQuizCorrectIndex);
+                                        correctText = letter + ". " + currentOptionTexts.get(currentQuizCorrectIndex);
+                                    } else if (currentQuizCorrectAnswerStr != null) {
+                                        correctText = currentQuizCorrectAnswerStr;
+                                    }
+
+                                    tvSubmittedStatus.setText("❌ INCORRECT ANSWER\nYour Choice: " + (userAns != null ? userAns : "") +
+                                            (correctText.isEmpty() ? "" : "\nCorrect Answer: " + correctText));
+                                    tvSubmittedStatus.setBackgroundColor(0xFF7F1D1D); // Dark Red
+                                    tvSubmittedStatus.setTextColor(0xFFFCA5A5); // Light Red
+                                    tvSubmittedStatus.setPadding(24, 20, 24, 20);
+                                }
+                            } else {
+                                String userAns = snapshot.child("answer").getValue(String.class);
+                                tvSubmittedStatus.setText("Response Submitted: " + (userAns != null ? userAns : ""));
+                                tvSubmittedStatus.setTextColor(0xFF10B981);
+                            }
+
+                            calculateTotalQuizScore();
                         }
                     }
+
                     @Override
                     public void onCancelled(@NonNull DatabaseError error) {}
                 });
     }
 
+    private void calculateTotalQuizScore() {
+        roomRef.child("responses").addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                int totalQuizQuestions = 0;
+                int totalCorrect = 0;
+
+                for (DataSnapshot slideNode : snapshot.getChildren()) {
+                    if (slideNode.hasChild(participantId)) {
+                        DataSnapshot pResp = slideNode.child(participantId);
+                        String type = pResp.child("type").getValue(String.class);
+                        if ("quiz".equals(type)) {
+                            totalQuizQuestions++;
+                            Boolean isCorrect = pResp.child("isCorrect").getValue(Boolean.class);
+                            if (isCorrect != null && isCorrect) {
+                                totalCorrect++;
+                            }
+                        }
+                    }
+                }
+
+                if (totalQuizQuestions > 0) {
+                    tvParticipantRoomCode.setText("ROOM: " + roomCode.toUpperCase() + "  |  🏆 SCORE: " + totalCorrect + "/" + totalQuizQuestions);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
     private void submitResponse() {
         String answerValue = "";
+        int selectedIndex = -1;
+
         if ("poll".equals(activeModuleType) || "quiz".equals(activeModuleType)) {
             if (optionsRadioGroup == null) return;
             int selectedId = optionsRadioGroup.getCheckedRadioButtonId();
@@ -309,6 +446,9 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
             }
             RadioButton selectedRb = findViewById(selectedId);
             answerValue = selectedRb.getText().toString();
+            if (selectedRb.getTag() instanceof Integer) {
+                selectedIndex = (Integer) selectedRb.getTag();
+            }
         } else if ("open_question".equals(activeModuleType)) {
             if (etOpenAnswer == null) return;
             answerValue = etOpenAnswer.getText().toString().trim();
@@ -317,15 +457,29 @@ public class ParticipantPresentationActivity extends AppCompatActivity {
                 return;
             }
         }
+
         Map<String, Object> responseData = new HashMap<>();
         responseData.put("type", activeModuleType);
         responseData.put("answer", answerValue);
+        responseData.put("selectedIndex", selectedIndex);
         responseData.put("timestamp", System.currentTimeMillis());
+
+        if ("quiz".equals(activeModuleType)) {
+            boolean isCorrect = false;
+            if (currentQuizCorrectIndex >= 0) {
+                isCorrect = (selectedIndex == currentQuizCorrectIndex);
+            } else if (currentQuizCorrectAnswerStr != null) {
+                isCorrect = answerValue.equalsIgnoreCase(currentQuizCorrectAnswerStr)
+                        || (selectedIndex >= 0 && selectedIndex < currentOptionTexts.size()
+                        && currentOptionTexts.get(selectedIndex).equalsIgnoreCase(currentQuizCorrectAnswerStr));
+            }
+            responseData.put("isCorrect", isCorrect);
+        }
+
         roomRef.child("responses").child(String.valueOf(currentSlideIndex)).child(participantId).setValue(responseData)
                 .addOnSuccessListener(aVoid -> {
                     Toast.makeText(this, "Response submitted!", Toast.LENGTH_SHORT).show();
-                    btnSubmitResponse.setVisibility(View.GONE);
-                    tvSubmittedStatus.setVisibility(View.VISIBLE);
+                    checkExistingResponse();
                 });
     }
 

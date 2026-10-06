@@ -10,6 +10,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -115,6 +116,7 @@ public class host_presentation extends AppCompatActivity {
         btnSlideMenu = findViewById(R.id.btnSlideMenu);
 
         tvRoomCode.setText("ROOM " + roomCode.toUpperCase());
+        tvRoomCode.setOnClickListener(v -> showParticipantsDialog());
 
         btnPrev.setOnClickListener(v -> navigateSlide(-1));
         btnNext.setOnClickListener(v -> navigateSlide(1));
@@ -184,6 +186,78 @@ public class host_presentation extends AppCompatActivity {
                 loadFallbackMockData();
             }
         });
+
+        listenForParticipants();
+    }
+
+    private final List<Map<String, Object>> joinedParticipants = new ArrayList<>();
+
+    private void listenForParticipants() {
+        if (roomRef == null) return;
+        roomRef.child("participants").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                joinedParticipants.clear();
+                int onlineCount = 0;
+
+                for (DataSnapshot pSnap : snapshot.getChildren()) {
+                    String pId = pSnap.getKey();
+                    String name = pSnap.child("name").getValue(String.class);
+                    String status = pSnap.child("status").getValue(String.class);
+
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("id", pId);
+                    item.put("name", name != null ? name : "Participant");
+                    item.put("status", status != null ? status : "online");
+                    joinedParticipants.add(item);
+
+                    if ("online".equalsIgnoreCase(status)) {
+                        onlineCount++;
+                    }
+                }
+
+                int totalJoined = joinedParticipants.size();
+                tvRoomCode.setText("ROOM " + roomCode.toUpperCase() + " • 👥 " + totalJoined + " Joined (" + onlineCount + " Online)");
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private void showParticipantsDialog() {
+        if (joinedParticipants.isEmpty()) {
+            Toast.makeText(this, "No participants have joined this room yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(40, 40, 40, 40);
+
+        TextView title = new TextView(this);
+        title.setText("👥 Joined Participants (" + joinedParticipants.size() + ")");
+        title.setTextSize(18);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setPadding(0, 0, 0, 24);
+        layout.addView(title);
+
+        for (Map<String, Object> p : joinedParticipants) {
+            String name = (String) p.get("name");
+            String status = (String) p.get("status");
+
+            TextView tv = new TextView(this);
+            tv.setText("• " + name + ("online".equals(status) ? "  🟢 Online" : "  ⚪ Offline"));
+            tv.setTextColor(0xFFE8E4F0);
+            tv.setTextSize(15);
+            tv.setPadding(0, 12, 0, 12);
+            layout.addView(tv);
+        }
+
+        dialog.setContentView(layout);
+        dialog.show();
     }
 
     private void loadFallbackMockData() {
@@ -534,10 +608,14 @@ public class host_presentation extends AppCompatActivity {
 
         btnSubmit.setOnClickListener(v -> {
             String answer = "";
+            int selectedIndex = -1;
+
             if ("poll".equals(type) || "quiz".equals(type)) {
-                for (View opt : optionViews) {
+                for (int i = 0; i < optionViews.size(); i++) {
+                    View opt = optionViews.get(i);
                     if ("SELECTED".equals(opt.getTag())) {
                         answer = ((TextView) opt).getText().toString();
+                        selectedIndex = i;
                         break;
                     }
                 }
@@ -554,8 +632,22 @@ public class host_presentation extends AppCompatActivity {
             Map<String, Object> response = new HashMap<>();
             response.put("type", type);
             response.put("answer", answer);
+            response.put("selectedIndex", selectedIndex);
             response.put("isHost", true);
             response.put("timestamp", System.currentTimeMillis());
+
+            if ("quiz".equals(type) && active != null) {
+                boolean isCorrect = false;
+                int correctIdx = active.getCorrectAnswerIndex();
+                String correctStr = active.getCorrectAnswer();
+
+                if (correctIdx >= 0) {
+                    isCorrect = (selectedIndex == correctIdx);
+                } else if (correctStr != null) {
+                    isCorrect = answer.equalsIgnoreCase(correctStr);
+                }
+                response.put("isCorrect", isCorrect);
+            }
 
             // Check if already submitted for this slide
             roomRef.child("responses")
@@ -731,6 +823,30 @@ public class host_presentation extends AppCompatActivity {
 
         final List<Map<String, Object>> quizQuestionsList = new ArrayList<>();
 
+        final int[] selectedCorrectIndex = {0};
+        View choice1View = dialogView.findViewById(R.id.choice1);
+        View choice2View = dialogView.findViewById(R.id.choice2);
+        View choice3View = dialogView.findViewById(R.id.choice3);
+        View choice4View = dialogView.findViewById(R.id.choice4);
+
+        ImageView imgChoice1 = dialogView.findViewById(R.id.imgChoice1);
+        ImageView imgChoice2 = dialogView.findViewById(R.id.imgChoice2);
+        ImageView imgChoice3 = dialogView.findViewById(R.id.imgChoice3);
+        ImageView imgChoice4 = dialogView.findViewById(R.id.imgChoice4);
+
+        Runnable updateChoiceSelection = () -> {
+            if (imgChoice1 != null) imgChoice1.setImageResource(selectedCorrectIndex[0] == 0 ? R.drawable.ic_check_circle : R.drawable.ic_circle_outline);
+            if (imgChoice2 != null) imgChoice2.setImageResource(selectedCorrectIndex[0] == 1 ? R.drawable.ic_check_circle : R.drawable.ic_circle_outline);
+            if (imgChoice3 != null) imgChoice3.setImageResource(selectedCorrectIndex[0] == 2 ? R.drawable.ic_check_circle : R.drawable.ic_circle_outline);
+            if (imgChoice4 != null) imgChoice4.setImageResource(selectedCorrectIndex[0] == 3 ? R.drawable.ic_check_circle : R.drawable.ic_circle_outline);
+        };
+        updateChoiceSelection.run();
+
+        if (choice1View != null) choice1View.setOnClickListener(v -> { selectedCorrectIndex[0] = 0; updateChoiceSelection.run(); });
+        if (choice2View != null) choice2View.setOnClickListener(v -> { selectedCorrectIndex[0] = 1; updateChoiceSelection.run(); });
+        if (choice3View != null) choice3View.setOnClickListener(v -> { selectedCorrectIndex[0] = 2; updateChoiceSelection.run(); });
+        if (choice4View != null) choice4View.setOnClickListener(v -> { selectedCorrectIndex[0] = 3; updateChoiceSelection.run(); });
+
         if (btnAdd != null) {
             btnAdd.setOnClickListener(v -> {
                 String question = etQuestion.getText().toString().trim();
@@ -752,6 +868,7 @@ public class host_presentation extends AppCompatActivity {
                 Map<String, Object> qMap = new HashMap<>();
                 qMap.put("question", question);
                 qMap.put("options", options);
+                qMap.put("correctAnswerIndex", selectedCorrectIndex[0]);
                 quizQuestionsList.add(qMap);
 
                 etQuestion.setText("");
@@ -778,7 +895,7 @@ public class host_presentation extends AppCompatActivity {
                         options.add(txtChoice3.getText().toString().trim());
                     if (txtChoice4 != null && !txtChoice4.getText().toString().trim().isEmpty())
                         options.add(txtChoice4.getText().toString().trim());
-                    publishModule("quiz", question, options);
+                    firebaseCon.publishManualModule(roomCode, currentSlideIndex, "quiz", question, options, selectedCorrectIndex[0]);
                 } else if (!quizQuestionsList.isEmpty()) {
                     roomRef.child("slides").child(String.valueOf(currentSlideIndex)).child("manual_modules").child("quiz").setValue(quizQuestionsList);
                     firebaseCon.setActiveModule(roomCode, "quiz", "manual");

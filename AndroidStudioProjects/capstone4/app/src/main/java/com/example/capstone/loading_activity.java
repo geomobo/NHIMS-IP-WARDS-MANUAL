@@ -179,7 +179,7 @@ public class loading_activity extends AppCompatActivity {
             promptBuilder.append("5. For a Poll slide: 'content' must be \"\", and 'ai_modules' must have a 'poll' object with 'question' and 'options'.\n");
         }
         if (hasQuiz) {
-            promptBuilder.append("6. For a Quiz slide: 'content' must be \"\", and 'ai_modules' must have a 'quiz' object with 'question', 'options', and 'correctAnswerIndex'.\n");
+            promptBuilder.append("6. For a Quiz slide: 'content' must be \"\", and 'ai_modules' must have a 'quiz' object with 'question' (String), 'options' (Array of 4 Strings), and 'correctAnswerIndex' (Integer 0, 1, 2, or 3 representing the 0-based index of the correct option).\n");
         }
         if (hasOpenEnded) {
             promptBuilder.append("7. For a Reflection slide: 'content' must be \"\", and 'ai_modules' must have an 'open_question' object containing the question string.\n");
@@ -189,7 +189,7 @@ public class loading_activity extends AppCompatActivity {
                 .append("{\n")
                 .append("  \"slides\": [\n")
                 .append("    {\"slideNumber\": 1, \"title\": \"Introduction\", \"content\": \"Welcome to our study...\", \"ai_modules\": {} },\n")
-                .append("    {\"slideNumber\": 2, \"title\": \"Poll: Initial Thoughts\", \"content\": \"\", \"ai_modules\": { \"poll\": { \"question\": \"How do you feel?\", \"options\": [\"Good\", \"Bad\"] } } }\n")
+                .append("    {\"slideNumber\": 2, \"title\": \"Bible Quiz\", \"content\": \"\", \"ai_modules\": { \"quiz\": { \"question\": \"What source gives us spiritual strength?\", \"options\": [\"Our own willpower\", \"God's Grace\", \"Wealth\", \"Luck\"], \"correctAnswerIndex\": 1 } } }\n")
                 .append("  ]\n")
                 .append("}\n");
         promptBuilder.append("Return ONLY valid JSON.");

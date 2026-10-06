@@ -144,14 +144,14 @@ public class FirebaseCon {
 
     // Save student response under room node
     public void submitResponse(String roomCode, String userID, String answer) {
-        String responseId = root.child("rooms").child(roomCode).child("responses").push().getKey();
-        if (responseId != null) {
-            HashMap<String, Object> responseMap = new HashMap<>();
-            responseMap.put("userID", userID);
-            responseMap.put("answer", answer);
+        if (roomCode == null || userID == null) return;
+        HashMap<String, Object> responseMap = new HashMap<>();
+        responseMap.put("userID", userID);
+        responseMap.put("answer", answer);
+        responseMap.put("type", "poll");
+        responseMap.put("timestamp", System.currentTimeMillis());
 
-            root.child("rooms").child(roomCode).child("responses").child(responseId).setValue(responseMap);
-        }
+        root.child("rooms").child(roomCode).child("responses").child(userID).setValue(responseMap);
     }
 
     // Streams incoming votes back to the host screen
@@ -679,7 +679,11 @@ public class FirebaseCon {
     // --- MANUAL & AI SLIDE MODULE HELPERS ---
 
     public void publishManualModule(String roomCode, int slideIndex, String type, String question, List<String> options) {
-        ModuleModel module = new ModuleModel(type, question, options);
+        publishManualModule(roomCode, slideIndex, type, question, options, -1);
+    }
+
+    public void publishManualModule(String roomCode, int slideIndex, String type, String question, List<String> options, int correctAnswerIndex) {
+        ModuleModel module = new ModuleModel(type, question, options, correctAnswerIndex);
 
         root.child("rooms").child(roomCode)
                 .child("slides").child(String.valueOf(slideIndex))

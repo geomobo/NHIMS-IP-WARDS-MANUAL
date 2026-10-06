@@ -36,6 +36,8 @@ public class response_activity extends AppCompatActivity {
     private static class UserGroup {
         String displayName;
         boolean isHost;
+        int quizTotalCount = 0;
+        int quizCorrectCount = 0;
         List<String> answers = new ArrayList<>();
         TextView headerView;
         LinearLayout detailContainer;
@@ -92,6 +94,20 @@ public class response_activity extends AppCompatActivity {
         userGroups.clear();
 
         int totalCount = 0;
+
+        // 0. Include all registered participants who joined the room
+        if (roomSnap.hasChild("participants")) {
+            DataSnapshot pSnap = roomSnap.child("participants");
+            for (DataSnapshot userSnap : pSnap.getChildren()) {
+                String uid = userSnap.getKey();
+                String name = userSnap.child("name").getValue(String.class);
+                if (uid != null && !userGroups.containsKey(uid)) {
+                    UserGroup group = new UserGroup();
+                    group.displayName = name != null ? name : "User (" + (uid.length() > 6 ? uid.substring(0, 6) : uid) + ")";
+                    userGroups.put(uid, group);
+                }
+            }
+        }
 
         // 1. Check "presentation" style responses (grouped by slide)
         if (roomSnap.hasChild("responses")) {
@@ -161,23 +177,40 @@ public class response_activity extends AppCompatActivity {
         Boolean isHost = data.child("isHost").getValue(Boolean.class);
         if (isHost == null && userId.startsWith("HOST_")) isHost = true;
 
+        String type = data.child("type").getValue(String.class);
+        Boolean isCorrect = data.child("isCorrect").getValue(Boolean.class);
+
         if (!userGroups.containsKey(userId)) {
-            UserGroup group = new UserGroup();
-            group.isHost = (isHost != null && isHost);
+            UserGroup newGroup = new UserGroup();
+            newGroup.isHost = (isHost != null && isHost);
             
-            if (group.isHost) {
-                group.displayName = "HOST (You)";
+            if (newGroup.isHost) {
+                newGroup.displayName = "HOST (You)";
             } else if (nameCache.containsKey(userId)) {
-                group.displayName = nameCache.get(userId);
+                newGroup.displayName = nameCache.get(userId);
             } else {
-                group.displayName = "Loading...";
+                newGroup.displayName = "Loading...";
                 fetchUserName(userId);
             }
             
-            userGroups.put(userId, group);
+            userGroups.put(userId, newGroup);
         }
 
-        userGroups.get(userId).answers.add(context + ": " + answer);
+        UserGroup group = userGroups.get(userId);
+        if (group == null) return;
+
+        String answerStatus = "";
+        if ("quiz".equals(type) || isCorrect != null) {
+            group.quizTotalCount++;
+            if (isCorrect != null && isCorrect) {
+                group.quizCorrectCount++;
+                answerStatus = "  [✓ Correct (+1 Pt)]";
+            } else {
+                answerStatus = "  [✗ Incorrect]";
+            }
+        }
+
+        group.answers.add(context + ": " + answer + answerStatus);
     }
 
     private void fetchUserName(String userId) {
@@ -222,6 +255,22 @@ public class response_activity extends AppCompatActivity {
 
         headerRow.addView(tvName);
         headerRow.addView(tvCount);
+
+        if (group.quizTotalCount > 0) {
+            TextView tvScore = new TextView(this);
+            tvScore.setText("🏆 Score: " + group.quizCorrectCount + "/" + group.quizTotalCount);
+            tvScore.setTextColor(group.quizCorrectCount > 0 ? 0xFF166534 : 0xFF991B1B);
+            tvScore.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvScore.setTextSize(14);
+
+            LinearLayout.LayoutParams lpScore = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lpScore.setMargins(dpToPx(16), 0, 0, 0);
+            tvScore.setLayoutParams(lpScore);
+
+            headerRow.addView(tvScore);
+        }
+
         card.addView(headerRow);
 
         LinearLayout detailContainer = new LinearLayout(this);
