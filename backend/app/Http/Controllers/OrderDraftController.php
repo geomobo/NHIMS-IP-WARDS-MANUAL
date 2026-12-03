@@ -21,7 +21,7 @@ class OrderDraftController
     /** Fields kept for each draft line. Values are kept as entered: the order is validated when it is saved. */
     private const LINE_FIELDS = [
         'catalog_item_id', 'quantity', 'frequency', 'custom_frequency', 'dose', 'intake', 'start_date', 'days',
-        'priority', 'instructions', 'store', 'remarks', 'discharge_medication',
+        'priority', 'instructions', 'store', 'remarks', 'discharge_medication', 'route',
     ];
 
     private const MAX_BYTES = 65535;

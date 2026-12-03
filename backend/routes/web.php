@@ -4,6 +4,7 @@ use App\Http\Controllers\AdmissionController;
 use App\Http\Controllers\AdmissionRequestController;
 use App\Http\Controllers\BedController;
 use App\Http\Controllers\DischargeController;
+use App\Http\Controllers\NursingAdviceController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderDraftController;
 use App\Http\Controllers\PatientController;
@@ -32,6 +33,8 @@ Route::prefix('api')->group(function () {
         Route::get('admissions/{admission}/order-draft', [OrderDraftController::class, 'show'])->whereNumber('admission');
         Route::put('admissions/{admission}/order-draft', [OrderDraftController::class, 'update'])->whereNumber('admission');
         Route::delete('admissions/{admission}/order-draft', [OrderDraftController::class, 'destroy'])->whereNumber('admission');
+        Route::get('admissions/{admission}/nursing-advice', [NursingAdviceController::class, 'index'])->whereNumber('admission');
+        Route::post('admissions/{admission}/nursing-advice', [NursingAdviceController::class, 'store'])->whereNumber('admission');
         Route::post('admissions/{admission}/transfers', [TransferController::class, 'store'])->whereNumber('admission');
         Route::post('transfers/{transfer}/accept', [TransferController::class, 'accept'])->whereNumber('transfer');
         Route::post('transfers/{transfer}/cancel', [TransferController::class, 'cancel'])->whereNumber('transfer');

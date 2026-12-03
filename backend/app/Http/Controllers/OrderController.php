@@ -17,7 +17,12 @@ class OrderController
     private const TYPES = ['diagnostic', 'drug', 'supply'];
 
     private const FREQUENCY_OPTIONS = [
-        'Once', 'Daily', 'Twice daily', 'Three times daily', 'Four times daily', 'As needed',
+        'Once', 'Daily', 'Twice daily', 'Three times daily', 'Four times daily', 'As needed', 'As per instruction',
+    ];
+
+    /** Routes a drug order line can name; each drug item suggests its usual one. */
+    private const ROUTES = [
+        'Oral', 'Sublingual', 'IV', 'IV Infusion', 'IM', 'Subcutaneous', 'Topical', 'Inhalation', 'Rectal',
     ];
 
     /** Pharmacy order priorities; Routine is the usual choice. */
@@ -31,7 +36,7 @@ class OrderController
         'diagnostic' => [],
         'drug' => [
             'frequency', 'instructions', 'dose', 'intake_quantity', 'start_date', 'days', 'priority', 'store', 'remarks',
-            'discharge_medication',
+            'discharge_medication', 'route',
         ],
         'supply' => ['start_date', 'store'],
     ];
@@ -45,9 +50,9 @@ class OrderController
         return response()->json([
             'admission' => $record->payload(),
             'orders' => $this->orders($admission),
-            'catalog' => $canOrder ? DB::table('catalog_items')->where('active', true)->orderBy('name')
-                ->get(['id', 'type', 'code', 'name', 'unit', 'department', 'service_center']) : [],
+            'catalog' => $canOrder ? $this->catalog() : [],
             'frequency_options' => $canOrder ? self::FREQUENCY_OPTIONS : [],
+            'routes' => $canOrder ? self::ROUTES : [],
             'priorities' => $canOrder ? self::PRIORITIES : [],
             'stores' => $canOrder ? self::STORES : [],
             'physicians' => $canOrder ? DB::table('physicians')->orderBy('name')->get(['id', 'name']) : [],
@@ -84,6 +89,7 @@ class OrderController
             'items.*.store' => [...$itemOnly('store'), Rule::in(self::STORES)],
             'items.*.remarks' => [...$itemOnly('remarks'), 'string', 'max:500'],
             'items.*.discharge_medication' => [...$itemOnly('discharge_medication'), 'boolean'],
+            'items.*.route' => [...$itemOnly('route'), Rule::in(self::ROUTES)],
         ]);
         $items = collect($payload['items'])->map(fn (array $item) => [
             'catalog_item_id' => (int) $item['catalog_item_id'],
@@ -98,6 +104,7 @@ class OrderController
             'store' => $item['store'] ?? null,
             'remarks' => $item['remarks'] ?? null,
             'discharge_medication' => (bool) ($item['discharge_medication'] ?? false),
+            'route' => $item['route'] ?? null,
         ]);
         $order = [
             'consulting_doctor_id' => isset($payload['consulting_doctor_id']) ? (int) $payload['consulting_doctor_id'] : null,
@@ -165,6 +172,35 @@ class OrderController
             ->header('Cache-Control', 'no-store');
     }
 
+    /**
+     * The active catalog. Drug items also carry their stock on hand in each store, for the Trade list.
+     */
+    private function catalog(): Collection
+    {
+        // Within a generic, by code: the base item (RX-PARA, the tablet) comes before its variants (RX-PARA-AMP),
+        // so the Pharmacy tab's green Add, which takes the generic's first item, adds the base item.
+        $items = DB::table('catalog_items')->where('active', true)->orderBy('name')->orderBy('code')->get([
+            'id', 'type', 'code', 'name', 'item_name', 'unit', 'department', 'service_center', 'dosage_form', 'strength',
+            'default_route',
+        ]);
+        $stocks = DB::table('catalog_item_stocks')->whereIn('catalog_item_id', $items->where('type', 'drug')->pluck('id'))
+            ->whereIn('store', self::STORES)->get(['catalog_item_id', 'store', 'quantity'])->groupBy('catalog_item_id');
+
+        return $items->map(function (object $item) use ($stocks): array {
+            $entry = (array) $item;
+            if ($item->type === 'drug') {
+                // Every store, in the usual order, with 0 where the item has no stock record.
+                $byStore = $stocks->get($item->id, collect())->keyBy('store');
+                $entry['stocks'] = array_map(fn (string $store): array => [
+                    'store' => $store,
+                    'quantity' => (float) ($byStore->get($store)?->quantity ?? 0),
+                ], self::STORES);
+            }
+
+            return $entry;
+        });
+    }
+
     private function ensureUnderCare(Admission $admission): void
     {
         abort_if($admission->status === Admission::DISCHARGED, 409, 'This patient has already been discharged.');
@@ -193,8 +229,8 @@ class OrderController
                 'order_items.order_id', 'order_items.catalog_item_id', 'order_items.name', 'order_items.code', 'order_items.unit',
                 'order_items.quantity', 'order_items.frequency', 'order_items.instructions', 'order_items.dose',
                 'order_items.intake_quantity', 'order_items.start_at', 'order_items.days', 'order_items.priority',
-                'order_items.store', 'order_items.remarks', 'order_items.discharge_medication',
-                'catalog_items.department', 'catalog_items.service_center',
+                'order_items.store', 'order_items.remarks', 'order_items.discharge_medication', 'order_items.route',
+                'catalog_items.department', 'catalog_items.service_center', 'catalog_items.item_name',
             ])
             ->groupBy('order_id');
 

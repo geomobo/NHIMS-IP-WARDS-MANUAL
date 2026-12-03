@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, ChevronsRight, Droplets, FileStack, FlaskConical, NotebookPen, Package, Pill, Plus, Search, Syringe, UserRound, Utensils, X,
+  Check, ChevronDown, ChevronsDown, ChevronsRight, ChevronsUp, Droplets, FileStack, FlaskConical, NotebookPen, Package, Pill, Plus, Search, Syringe, UserRound, Utensils, X,
 } from 'lucide-react'
 import { api } from './api'
 import {
-  ConfirmDialog, IN_CARE, LoadError, Loading, Modal, NOT_AVAILABLE, daysSince, formatDateTime, manilaInput, newRequestKey,
-  useResource, useStoredList, visitLabel, wardBed,
+  ConfirmDialog, IN_CARE, LoadError, Loading, Modal, NOT_AVAILABLE, ageText, daysSince, formatAmount, formatDateTime, manilaInput,
+  newRequestKey, useResource, useStoredList, visitLabel, wardBed,
 } from './ui.jsx'
-import { OrdersListDialog, orderTypeLabels, statusText } from './PatientDialogs.jsx'
+import { NursingAdvicePanel, OrdersListDialog, orderTypeLabels, statusText } from './PatientDialogs.jsx'
 
 const ORDER_TYPES = ['diagnostic', 'drug', 'supply']
 /** The order tabs of the NHIMS order entry screen. Tabs that IP/Wards does not provide are shown but unavailable. */
@@ -19,7 +19,7 @@ const tabs = [
   { key: 'orderset', label: 'Orderset', icon: FileStack },
   { key: 'diet', label: 'Diet Prescription', icon: Utensils, unavailable: true },
   { key: 'supply', label: 'Medical Supplies', icon: Syringe },
-  { key: 'nursing', label: 'Nursing Advice', icon: NotebookPen, unavailable: true },
+  { key: 'nursing', label: 'Nursing Advice', icon: NotebookPen },
   { key: 'hd', label: 'HD Prescription', icon: Droplets, unavailable: true },
 ]
 const MAX_LINES = 50
@@ -29,7 +29,7 @@ const drugInstructions = ['Before meals', 'After meals', 'With meals', 'At bedti
 const noLines = () => ({ diagnostic: [], drug: [], supply: [] })
 
 function matches(item, text) {
-  const searchable = [item.name, item.code, item.department, item.service_center].filter(Boolean).join(' ').toLowerCase()
+  const searchable = [item.name, item.item_name, item.code, item.department, item.service_center].filter(Boolean).join(' ').toLowerCase()
   return text.toLowerCase().trim().split(/\s+/).every((word) => searchable.includes(word))
 }
 
@@ -63,7 +63,8 @@ function makeLine(type, item, defaults, settings = {}) {
   if (type === 'supply') return { item, quantity: '1', store: defaults.store, startDate: manilaInput(), ...settings }
   return {
     item, frequency: '', customFrequency: '', dose: '', intake: '1', startDate: manilaInput(), days: '1', quantity: '',
-    priority: defaults.priority, instructions: '', store: defaults.store, remarks: '', dischargeMedication: false, ...settings,
+    priority: defaults.priority, instructions: '', store: defaults.store, remarks: '', dischargeMedication: false,
+    route: item.default_route && defaults.routes.includes(item.default_route) ? item.default_route : '', ...settings,
   }
 }
 
@@ -89,6 +90,8 @@ function savedSettings(type, entry, defaults) {
     instructions: text(entry.instructions),
     remarks: text(entry.remarks),
     dischargeMedication: entry.discharge_medication === true,
+    // Without a saved route, the line keeps the item's usual one.
+    ...(defaults.routes.includes(entry.route) ? { route: entry.route } : {}),
   }
 }
 
@@ -101,7 +104,7 @@ function storedLines(lines, { withDates }) {
       catalog_item_id: line.item.id, frequency: line.frequency === OTHER ? '' : line.frequency,
       custom_frequency: line.frequency === OTHER ? line.customFrequency : '', dose: line.dose, intake: line.intake, days: line.days,
       quantity: line.quantity, priority: line.priority, instructions: line.instructions, store: line.store, remarks: line.remarks,
-      discharge_medication: line.dischargeMedication, ...date(line),
+      discharge_medication: line.dischargeMedication, route: line.route, ...date(line),
     })),
     supply: lines.supply.map((line) => ({ catalog_item_id: line.item.id, quantity: line.quantity, store: line.store, ...date(line) })),
   }
@@ -149,7 +152,7 @@ function orderItems(type, typeLines, admittedInput) {
       catalog_item_id: line.item.id, quantity: totalOf(line), frequency: frequencyOf(line), dose: line.dose.trim() || null,
       intake_quantity: Number(line.intake), start_date: line.startDate, days: Number(line.days), priority: line.priority,
       instructions: line.instructions.trim() || null, store: line.store || null, remarks: line.remarks.trim() || null,
-      discharge_medication: line.dischargeMedication,
+      discharge_medication: line.dischargeMedication, route: line.route || null,
     })),
   }
 }
@@ -158,22 +161,58 @@ function countLabel(count, noun) {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
+const shown = (value) => (value === null || value === undefined || value === '' ? '—' : value)
+
+/** The patient banner of the order entry screen, in the rows NHIMS shows. */
 function CpoeHeader({ admission }) {
+  const [remarksOpen, setRemarksOpen] = useState(false)
   const days = daysSince(admission.admitted_at)
+  const field = (label, value, className) => <div className={className}><dt>{label}</dt><dd>{shown(value)}</dd></div>
   return <section className="cpoe-patient" aria-label="Patient">
     <span className="patient-photo is-large" aria-hidden="true"><UserRound /></span>
-    <dl>
-      <div><dt>MRNO</dt><dd>{admission.patient_number}</dd></div>
-      <div><dt>Name</dt><dd>{admission.patient_name}</dd></div>
-      <div><dt>Location</dt><dd>{wardBed(admission)}</dd></div>
-      <div><dt>Consultant</dt><dd>{admission.consultant ?? '—'}</dd></div>
-      <div><dt>Current Visit</dt><dd>In-Patient ({statusText(admission)})</dd></div>
-      <div><dt>Visit No</dt><dd>{visitLabel(admission.visit_number)}</dd></div>
-      <div><dt>Admit On</dt><dd>{formatDateTime(admission.admitted_at)} ({countLabel(days, 'day')} in IP Care)</dd></div>
-      <div><dt>Admission No</dt><dd>{admission.admission_number}</dd></div>
-      <div><dt>Admission Type</dt><dd>{admission.admission_type ?? '—'}</dd></div>
-      <div className="is-wide"><dt>Reason For Admission</dt><dd>{admission.reason_for_admission ?? '—'}</dd></div>
-    </dl>
+    <div className="cpoe-patient-rows">
+      <dl>
+        {field('MRNO', admission.patient_number)}
+        {field('Name', admission.patient_name)}
+        {field('Sex', admission.sex)}
+        {field('Age', admission.birth_date ? ageText(admission.birth_date) : null)}
+        {field('Phone', admission.phone)}
+        {field('Religion', admission.religion)}
+      </dl>
+      <dl>
+        {field('Location', wardBed(admission))}
+        {field('Consultant', admission.consultant)}
+        {field('Admitting Doctor', admission.admitting_doctor)}
+        {field('Current Visit', `In-Patient (${statusText(admission)})`)}
+        {field('Visit No', visitLabel(admission.visit_number))}
+      </dl>
+      <dl>
+        {field('Admit On', `${formatDateTime(admission.admitted_at)} (${countLabel(days, 'day')} in IP Care)`)}
+        {field('Patient Condition', admission.patient_condition)}
+        {field('Occupation', admission.occupation)}
+        {field('Weight', admission.weight_kg ? `${Number(admission.weight_kg)} kg` : null)}
+        {field('Account Balance', formatAmount(admission.balance_amount))}
+        {field('Patient Category', admission.patient_category)}
+        {field('Patient Classification', admission.patient_classification)}
+        <div><dt className="visually-hidden">Remarks</dt><dd>
+          <button type="button" className="cpoe-link" aria-haspopup="dialog" aria-label="View remarks" onClick={() => setRemarksOpen(true)}>
+            Remarks
+          </button>
+        </dd></div>
+      </dl>
+      <dl>
+        {field('Waiver Flag Applicable', admission.waiver_flag ? 'Yes' : 'No')}
+        {field('Admission No', admission.admission_number)}
+        {field('Admission Type', admission.admission_type)}
+        {field('Reason For Admission', admission.reason_for_admission, 'is-wide')}
+      </dl>
+    </div>
+    {remarksOpen && <Modal title="Remarks" onClose={() => setRemarksOpen(false)} className="dialog-nhims">
+      <div className="dialog-body"><p className="remarks-text">{admission.admission_remarks || 'No remarks on this admission.'}</p></div>
+      <div className="dialog-footer nhims-actions">
+        <button className="btn btn-secondary" type="button" autoFocus onClick={() => setRemarksOpen(false)}>Close</button>
+      </div>
+    </Modal>}
   </section>
 }
 
@@ -193,22 +232,28 @@ function DiagnosticTab({ catalog, lines, busy, onAdd, onRemove, onPrevious }) {
   const [filters, setFilters] = useState(empty)
   const [applied, setApplied] = useState(empty)
   const [picked, setPicked] = useState([])
+  // The ▼ and ▲ buttons beside Add Service show or hide the service list, for example to see the grid below.
+  const [listShown, setListShown] = useState(true)
   const added = new Set(lines.map((line) => line.item.id))
   const departments = unique(catalog.map((item) => item.department))
   const centers = unique(catalog.filter((item) => !filters.department || item.department === filters.department).map((item) => item.service_center))
   const results = catalog.filter((item) => (!applied.department || item.department === applied.department)
     && (!applied.serviceCenter || item.service_center === applied.serviceCenter) && matches(item, applied.serviceName))
+  // Checks stay across searches, so name every checked service, including those the current search hides.
+  const pickedNames = catalog.filter((item) => picked.includes(item.id)).map((item) => item.name)
   const room = MAX_LINES - lines.length
 
   function newOrders() {
     setFilters(empty)
     setApplied(empty)
     setPicked([])
+    setListShown(true)
     setOpen(true)
   }
 
   function search() {
     setApplied(filters)
+    setListShown(true)
     setOpen(true)
   }
 
@@ -250,7 +295,7 @@ function DiagnosticTab({ catalog, lines, busy, onAdd, onRemove, onPrevious }) {
             }} />
         </label>
       </div>
-      {results.length ? <ul className="dx-results" aria-label="Diagnostic services">
+      {!listShown ? null : results.length ? <ul className="dx-results" aria-label="Diagnostic services">
         {results.map((item) => {
           const inOrder = added.has(item.id)
           const checked = inOrder || picked.includes(item.id)
@@ -263,10 +308,17 @@ function DiagnosticTab({ catalog, lines, busy, onAdd, onRemove, onPrevious }) {
         })}
       </ul> : <p className="cpoe-empty" role="status">No services match this search.</p>}
       <div className="dx-actions">
-        <span role="status">{picked.length} selected</span>
+        <span className="dx-toggles">
+          <button type="button" className="dx-toggle" aria-label="Show the service list" title="Show the service list"
+            disabled={listShown} onClick={() => setListShown(true)}><ChevronsDown aria-hidden="true" /></button>
+          <button type="button" className="dx-toggle" aria-label="Hide the service list" title="Hide the service list"
+            disabled={!listShown} onClick={() => setListShown(false)}><ChevronsUp aria-hidden="true" /></button>
+        </span>
         <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={addService}>
           <Plus aria-hidden="true" /> Add Service
         </button>
+        <span className="dx-picked" role="status">{picked.length
+          ? `${picked.length} checked: ${pickedNames.join(', ')}` : 'Check the services to add. Checks stay when you search again.'}</span>
       </div>
     </div>}
     <div className="table-wrap"><table className="cpoe-grid">
@@ -280,12 +332,36 @@ function DiagnosticTab({ catalog, lines, busy, onAdd, onRemove, onPrevious }) {
   </>
 }
 
-function PharmacyTab({ catalog, lines, reference, admittedInput, busy, invalidLine, onAdd, onChange, onRemove, onPrevious }) {
+/** A drug item's form and strength, such as "Tablet · 500 mg". */
+function formStrength(item) {
+  return [item.dosage_form, item.strength].filter(Boolean).join(' · ')
+}
+
+const stockFormat = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 })
+
+/**
+ * Pharmacy tab. Generic: type the generic name (results appear as you type, without Enter) and select Add, or ▼ to
+ * list that generic's items in Trade. Trade: each item's stock per store; Add orders that item from that store.
+ */
+function PharmacyTab({ catalog, lines, reference, admittedInput, busy, invalidLine, onAdd, onChange, onReplace, onRemove, onPrevious }) {
   const [searchOpen, setSearchOpen] = useState(true)
   const [generic, setGeneric] = useState('')
+  const [trade, setTrade] = useState('')
+  const [tradeGeneric, setTradeGeneric] = useState('')
   const added = new Set(lines.map((line) => line.item.id))
-  const results = generic.trim() ? catalog.filter((item) => matches(item, generic)) : []
   const room = MAX_LINES - lines.length
+  const itemsOf = (name) => catalog.filter((item) => item.name === name)
+  // One row per generic name; a generic can have several items (tablet, syrup, ampule).
+  const generics = generic.trim() ? unique(catalog.filter((item) => matches(item, generic)).map((item) => item.name)) : []
+  const tradeItems = trade.trim() ? catalog.filter((item) => matches(item, trade)) : tradeGeneric ? itemsOf(tradeGeneric) : []
+  const noEnter = (event) => { if (event.key === 'Enter') event.preventDefault() }
+
+  function addGeneric(name) {
+    // The generic's first item that is not in the order yet; choose another under Item Name.
+    const item = itemsOf(name).find((entry) => !added.has(entry.id))
+    if (item) onAdd([item])
+    setTradeGeneric(name)
+  }
 
   return <>
     <div className="rx-mode"><label><input type="radio" name="pharmacy-mode" defaultChecked /> Generic / Item</label></div>
@@ -299,30 +375,58 @@ function PharmacyTab({ catalog, lines, reference, admittedInput, busy, invalidLi
         <div className="rx-box-head">
           <label>Generic
             <input type="search" value={generic} maxLength={100} placeholder="Type the generic drug name"
-              onChange={(event) => setGeneric(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }} />
+              onChange={(event) => setGeneric(event.target.value)} onKeyDown={noEnter} />
           </label>
           <button type="button" className="cpoe-link" aria-disabled="true" title={NOT_AVAILABLE}>Add External Drug</button>
         </div>
-        {results.length ? <ul className="rx-results" aria-label="Generic drugs">
-          {results.map((item) => <li key={item.id}>
-            <span className="dx-name"><strong>{item.name}</strong><small>{item.unit} · {item.code}</small></span>
-            {added.has(item.id) ? <span className="rx-added"><Check aria-hidden="true" /> Added</span>
-              : <button type="button" className="btn-add" aria-label={`Add ${item.name}`} disabled={busy || room <= 0} onClick={() => onAdd([item])}>
-                <Plus aria-hidden="true" /> Add
-              </button>}
-          </li>)}
-        </ul> : <p className="rx-hint" role="status">{generic.trim() ? 'No generic drugs match.' : 'Type the generic name. Matching drugs appear as you type.'}</p>}
+        {generics.length ? <ul className="rx-results" aria-label="Generic drugs">
+          {generics.map((name) => {
+            const items = itemsOf(name)
+            const allAdded = items.every((item) => added.has(item.id))
+            return <li key={name} className={tradeGeneric === name && !trade.trim() ? 'is-selected' : ''}>
+              <span className="dx-name"><strong>{name}</strong><small>{items.map(formStrength).filter(Boolean).join(', ')}</small></span>
+              <span className="rx-actions">
+                <button type="button" className="rx-items" aria-label={`Show the items of ${name} in Trade`} title="Show the items in Trade"
+                  aria-pressed={tradeGeneric === name && !trade.trim()} onClick={() => { setTradeGeneric(name); setTrade('') }}>
+                  <ChevronDown aria-hidden="true" />
+                </button>
+                {allAdded ? <span className="rx-added"><Check aria-hidden="true" /> Added</span>
+                  : <button type="button" className="btn-add" aria-label={`Add ${name}`} disabled={busy || room <= 0} onClick={() => addGeneric(name)}>
+                    <Plus aria-hidden="true" /> Add
+                  </button>}
+              </span>
+            </li>
+          })}
+        </ul> : <p className="rx-hint" role="status">{generic.trim() ? 'No generic drugs match.'
+          : 'Type the generic name. Matching drugs appear as you type, so there is no need to press Enter.'}</p>}
       </div>
-      <div className="rx-box is-unavailable" title="Trade names are not in the IP/Wards catalog">
-        <div className="rx-box-head"><label>Trade <input disabled /></label></div>
-        <p className="rx-hint">Trade names are not in the IP/Wards catalog.</p>
+      <div className="rx-box">
+        <div className="rx-box-head">
+          <label>Trade
+            <input type="search" value={trade} maxLength={100} placeholder="Type an item name" onChange={(event) => setTrade(event.target.value)}
+              onKeyDown={noEnter} />
+          </label>
+          {!trade.trim() && tradeGeneric && <span className="rx-trade-for">Items of {tradeGeneric}</span>}
+        </div>
+        {tradeItems.length ? <div className="rx-trade"><table className="cpoe-grid is-readonly">
+          <thead><tr><th scope="col">Item Name</th><th scope="col">Stock</th><th scope="col">Store</th><th scope="col"><span className="visually-hidden">Add</span></th></tr></thead>
+          <tbody>{tradeItems.flatMap((item) => (item.stocks ?? []).map(({ store, quantity }) => <tr key={`${item.id}-${store}`}>
+            <td>{item.item_name || item.name}</td>
+            <td className={`rx-stock ${quantity > 0 ? '' : 'is-empty'}`}>{stockFormat.format(quantity)}</td>
+            <td>{store}</td>
+            <td className="grid-center">{added.has(item.id) ? <span className="rx-added"><Check aria-hidden="true" /> Added</span>
+              : <button type="button" className="btn-add" aria-label={`Add ${item.item_name || item.name} from ${store}`} disabled={busy || room <= 0}
+                onClick={() => onAdd([item], () => ({ store }))}><Plus aria-hidden="true" /> Add</button>}</td>
+          </tr>))}</tbody>
+        </table></div> : <p className="rx-hint" role="status">{trade.trim() ? 'No items match.'
+          : 'Select ▼ beside a generic name to see its items and stock, or type an item name.'}</p>}
       </div>
     </div>}
     <datalist id="drug-instructions">{drugInstructions.map((instruction) => <option key={instruction} value={instruction} />)}</datalist>
     <div className="table-wrap"><table className="cpoe-grid rx-grid">
       <thead><tr>
-        <th scope="col">Generic Name</th><th scope="col">Frequency<span className="required-mark" aria-hidden="true">*</span></th>
+        <th scope="col">Generic Name</th><th scope="col">Item Name</th>
+        <th scope="col">Frequency<span className="required-mark" aria-hidden="true">*</span></th>
         <th scope="col">Dose</th><th scope="col">Intake Qty<span className="required-mark" aria-hidden="true">*</span></th>
         <th scope="col">Start date<span className="required-mark" aria-hidden="true">*</span></th>
         <th scope="col">No.Days<span className="required-mark" aria-hidden="true">*</span></th><th scope="col">Total Qty</th>
@@ -331,47 +435,62 @@ function PharmacyTab({ catalog, lines, reference, admittedInput, busy, invalidLi
       </tr></thead>
       <tbody>{lines.length ? lines.map((line) => {
         const { item } = line
+        // Labels name the item, since a generic can be ordered as more than one item.
+        const label = item.item_name || item.name
         const change = (field) => (event) => onChange(item.id, field, event.target.type === 'checkbox' ? event.target.checked : event.target.value)
         const computed = computedTotal(line)
         return <tr key={item.id} className={invalidLine === item.id ? 'is-invalid' : ''}>
-          <td><strong>{item.name}</strong><small className="grid-sub">{item.unit}</small></td>
+          <td className="rx-generic">
+            <strong>{item.name}</strong>
+            {formStrength(item) && <small className="grid-sub">{formStrength(item)}</small>}
+            <select aria-label={`Route for ${label}`} value={line.route} disabled={busy} onChange={change('route')}>
+              <option value="">-- Route --</option>
+              {reference.routes.map((route) => <option key={route}>{route}</option>)}
+            </select>
+          </td>
+          <td><select aria-label={`Item Name for ${label}`} title={label} value={item.id} disabled={busy}
+            onChange={(event) => onReplace(item.id, catalog.find((entry) => entry.id === Number(event.target.value)))}>
+            {itemsOf(item.name).map((entry) => <option key={entry.id} value={entry.id} disabled={entry.id !== item.id && added.has(entry.id)}>
+              {entry.item_name || entry.name}
+            </option>)}
+          </select></td>
           <td>
-            <select aria-label={`Frequency for ${item.name}`} value={line.frequency} disabled={busy} onChange={change('frequency')}>
+            <select aria-label={`Frequency for ${label}`} value={line.frequency} disabled={busy} onChange={change('frequency')}>
               <option value="">-- Select --</option>
               {reference.frequencies.map((frequency) => <option key={frequency}>{frequency}</option>)}
               <option value={OTHER}>Other</option>
             </select>
-            {line.frequency === OTHER && <input aria-label={`Other frequency for ${item.name}`} value={line.customFrequency} maxLength={100}
+            {line.frequency === OTHER && <input aria-label={`Other frequency for ${label}`} value={line.customFrequency} maxLength={100}
               placeholder="Frequency" disabled={busy} onChange={change('customFrequency')} />}
           </td>
-          <td><input aria-label={`Dose for ${item.name}`} value={line.dose} maxLength={100} placeholder="e.g. 500 mg" disabled={busy} onChange={change('dose')} /></td>
-          <td><input className="grid-number" aria-label={`Intake Qty for ${item.name}`} type="number" inputMode="decimal" min="0.01" max="10000"
+          <td><input aria-label={`Dose for ${label}`} value={line.dose} maxLength={100} placeholder="500 mg" disabled={busy} onChange={change('dose')} /></td>
+          <td><input className="grid-number" aria-label={`Intake Qty for ${label}`} type="number" inputMode="decimal" min="0.01" max="10000"
             step="0.01" value={line.intake} disabled={busy} onChange={change('intake')} /></td>
-          <td><input aria-label={`Start date for ${item.name}`} type="datetime-local" min={admittedInput} value={line.startDate} disabled={busy}
+          <td><input aria-label={`Start date for ${label}`} type="datetime-local" min={admittedInput} value={line.startDate} disabled={busy}
             onChange={change('startDate')} /></td>
-          <td><input className="grid-number" aria-label={`No.Days for ${item.name}`} type="number" inputMode="numeric" min="1" max="365" step="1"
+          <td><input className="grid-number" aria-label={`No.Days for ${label}`} type="number" inputMode="numeric" min="1" max="365" step="1"
             value={line.days} disabled={busy} onChange={change('days')} /></td>
           <td>{computed !== null
-            ? <output aria-label={`Total Qty for ${item.name}`}>{computed} {item.unit}</output>
-            : <input className="grid-number" aria-label={`Total Qty for ${item.name}`} type="number" inputMode="numeric" min="1" max="100000"
+            ? <output aria-label={`Total Qty for ${label}`}>{computed}<small className="grid-sub"> {item.unit}</small></output>
+            : <input className="grid-number" aria-label={`Total Qty for ${label}`} type="number" inputMode="numeric" min="1" max="100000"
               step="1" value={line.quantity} disabled={busy} onChange={change('quantity')} />}</td>
-          <td><select aria-label={`Priority for ${item.name}`} value={line.priority} disabled={busy} onChange={change('priority')}>
+          <td><select aria-label={`Priority for ${label}`} value={line.priority} disabled={busy} onChange={change('priority')}>
             {reference.priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </select></td>
-          <td><input aria-label={`Drug Instruction for ${item.name}`} list="drug-instructions" value={line.instructions} maxLength={500}
+          <td><input aria-label={`Drug Instruction for ${label}`} list="drug-instructions" value={line.instructions} maxLength={500}
             disabled={busy} onChange={change('instructions')} /></td>
-          <td><select aria-label={`Store for ${item.name}`} value={line.store} disabled={busy} onChange={change('store')}>
+          <td><select aria-label={`Store for ${label}`} value={line.store} disabled={busy} onChange={change('store')}>
             {reference.stores.map((store) => <option key={store}>{store}</option>)}
           </select></td>
-          <td><textarea aria-label={`Remarks for ${item.name}`} rows={1} value={line.remarks} maxLength={500} disabled={busy} onChange={change('remarks')} /></td>
-          <td className="grid-center"><input type="checkbox" aria-label={`Discharge Medication for ${item.name}`} checked={line.dischargeMedication}
+          <td><textarea aria-label={`Remarks for ${label}`} rows={1} value={line.remarks} maxLength={500} disabled={busy} onChange={change('remarks')} /></td>
+          <td className="grid-center"><input type="checkbox" aria-label={`Discharge Medication for ${label}`} checked={line.dischargeMedication}
             disabled={busy} onChange={change('dischargeMedication')} /></td>
-          <td><RemoveButton name={item.name} disabled={busy} onClick={() => onRemove(item.id)} /></td>
+          <td><RemoveButton name={label} disabled={busy} onClick={() => onRemove(item.id)} /></td>
         </tr>
-      }) : <tr><td colSpan={13} className="grid-empty">No medication in this order. Search the generic name, then select Add.</td></tr>}</tbody>
+      }) : <tr><td colSpan={14} className="grid-empty">No medication in this order. Search the generic name, then select Add.</td></tr>}</tbody>
     </table></div>
     {lines.some((line) => computedTotal(line) === null) && <p className="grid-note">Total Qty is calculated from Intake Qty, Frequency, and No.Days.
-      Enter it yourself for As needed and Other frequencies.</p>}
+      Enter it yourself for As needed, As per instruction, and Other frequencies.</p>}
   </>
 }
 
@@ -498,6 +617,8 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
   const [draftHandled, setDraftHandled] = useState('')
   const [draftInUse, setDraftInUse] = useState(false)
   const [draftSnapshot, setDraftSnapshot] = useState('')
+  // Once opened, the Nursing Advice tab stays mounted (hidden) so advice being typed survives a switch to another tab.
+  const [nursingOpened, setNursingOpened] = useState(false)
   const requestKeys = useRef(new Map())
   const pending = useRef(false)
   const tabList = useRef(null)
@@ -508,6 +629,7 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
   const catalogById = useMemo(() => new Map((catalog ?? []).map((item) => [item.id, item])), [catalog])
   const reference = {
     frequencies: data?.frequency_options ?? [],
+    routes: data?.routes ?? [],
     priorities: data?.priorities ?? [],
     stores: data?.stores ?? [],
     priority: data?.priorities?.[0] ?? '',
@@ -544,6 +666,18 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
     setLines((current) => ({ ...current, [type]: current[type].map((line) => line.item.id === id ? { ...line, [field]: value } : line) }))
   }
 
+  /** Item Name on a pharmacy line: order another item of the same generic. A route left at the old item's usual one follows the new item. */
+  function replaceItem(type, id, item) {
+    if (!item) return
+    setFeedback(null)
+    setLines((current) => ({
+      ...current,
+      [type]: current[type].map((line) => (line.item.id !== id ? line : {
+        ...line, item, route: !line.route || line.route === line.item.default_route ? (item.default_route ?? "") : line.route,
+      })),
+    }))
+  }
+
   function removeLine(type, id) {
     setFeedback(null)
     setLines((current) => ({ ...current, [type]: current[type].filter((line) => line.item.id !== id) }))
@@ -576,6 +710,7 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
 
   function chooseTab(key) {
     setTab(key)
+    if (key === 'nursing') setNursingOpened(true)
     setFeedback((current) => (current?.tone === 'error' && current.type && current.type !== key ? null : current))
   }
 
@@ -748,7 +883,8 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
         {tab === 'diagnostic' && <DiagnosticTab catalog={byType.diagnostic} lines={lines.diagnostic} busy={busy}
           onAdd={(items) => addLines('diagnostic', items)} onRemove={(id) => removeLine('diagnostic', id)} onPrevious={previous('diagnostic')} />}
         {tab === 'drug' && <PharmacyTab catalog={byType.drug} lines={lines.drug} reference={reference} admittedInput={admittedInput} busy={busy}
-          invalidLine={invalidLine} onAdd={(items) => addLines('drug', items)} onChange={(id, field, value) => updateLine('drug', id, field, value)}
+          invalidLine={invalidLine} onAdd={(items, settings) => addLines('drug', items, settings)}
+          onChange={(id, field, value) => updateLine('drug', id, field, value)} onReplace={(id, item) => replaceItem('drug', id, item)}
           onRemove={(id) => removeLine('drug', id)} onPrevious={previous('drug')} />}
         {tab === 'supply' && <SuppliesTab lines={lines.supply} reference={reference} admittedInput={admittedInput} busy={busy}
           invalidLine={invalidLine} onOpenMaterial={() => setDialog({ kind: 'material' })}
@@ -756,6 +892,9 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
           onPrevious={previous('supply')} />}
         {tab === 'orderset' && <OrdersetTab sets={orderSets} catalogById={catalogById} busy={busy} onApply={applyOrderSet}
           onDelete={(set) => setDialog({ kind: 'delete-set', set })} />}
+        {nursingOpened && <div hidden={tab !== 'nursing'}>
+          <NursingAdvicePanel admission={current} physicianId={consultingDoctor} />
+        </div>}
       </div>
       <label className="cpoe-remarks">Remarks
         <textarea className="field-control" rows={2} maxLength={500} value={remarks} disabled={busy} onChange={(event) => setRemarks(event.target.value)} />

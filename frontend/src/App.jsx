@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Accessibility, ArrowLeftRight, BedSingle, Building2, ChevronDown, CircleUserRound, CirclePlus, FilePen, HeartPulse, History, House,
+  Accessibility, ArrowLeftRight, BedSingle, ChevronDown, CircleUserRound, CirclePlus, FilePen, HeartPulse, History, House,
   LayoutDashboard, Link2, ListTodo, Lock, LogOut, MonitorCheck, Settings, TriangleAlert, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { api } from './api'
@@ -9,7 +9,8 @@ import ClinicalOrders from './ClinicalOrders.jsx'
 import { DischargePage, DischargedPatientsPage } from './DischargeModules.jsx'
 import PatientList, { patientListState } from './PatientList.jsx'
 import { TransferPage } from './Transfers.jsx'
-import { ConfirmDialog, IN_CARE, MARKED_FOR_DISCHARGE, NOT_AVAILABLE, READY, useResource } from './ui.jsx'
+import { ConfirmDialog, NOT_AVAILABLE, READY } from './ui.jsx'
+import WardList from './WardList.jsx'
 
 /** Inpatient tiles, in the order of the NHIMS Inpatient screen. Nursing WorkBench opens a menu instead of a page. */
 const modules = {
@@ -244,48 +245,6 @@ function InpatientPage({ onPage }) {
       </ul>
     </div>
   </div>
-}
-
-function WardRow({ ward, onOpen }) {
-  const beds = useResource(`/wards/${ward.id}/beds`)
-  const admissions = useResource(`/wards/${ward.id}/admissions`)
-  const list = admissions.data?.admissions
-  const occupied = beds.data?.beds.filter((bed) => bed.occupied).length
-  const counts = [
-    [READY, 'Ready For Admission', (admission) => admission.status === READY],
-    [IN_CARE, 'Under IP Care', (admission) => admission.status === IN_CARE],
-    [MARKED_FOR_DISCHARGE, 'Marked for Discharge', (admission) => admission.status === IN_CARE && admission.discharge_status === 'marked'],
-  ]
-  const pending = (resource) => (resource.error ? <span title={resource.error}>—</span> : '…')
-
-  return <tr>
-    <th scope="row"><span className="ward-name"><Building2 aria-hidden="true" /> {ward.name}</span></th>
-    <td>{beds.data ? `${occupied} of ${beds.data.beds.length}` : pending(beds)}</td>
-    <td>{beds.data ? beds.data.beds.length - occupied : pending(beds)}</td>
-    {counts.map(([status, label, test]) => {
-      const count = list?.filter(test).length
-      return <td key={status}>{!list ? pending(admissions) : count
-        ? <button type="button" className="count-link" aria-label={`${count} ${label} in ${ward.name}`} onClick={() => onOpen(ward.id, status)}>{count}</button>
-        : 0}</td>
-    })}
-    <td><button type="button" className="btn btn-secondary" onClick={() => onOpen(ward.id, IN_CARE)}>Patient List</button></td>
-  </tr>
-}
-
-/** Nursing WorkBench → Ward List: the census of each assigned ward. */
-function WardList({ wards, onOpen }) {
-  return <section className="list-panel" aria-labelledby="ward-list-title">
-    <div className="list-bar"><h1 id="ward-list-title">Ward List</h1></div>
-    {!wards.length ? <div className="empty-state"><p>You have no ward assignment. Contact your system administrator to request ward access.</p></div>
-      : <div className="table-wrap"><table className="nhims-table ward-table">
-        <thead><tr>
-          <th scope="col">Service Center</th><th scope="col">Occupied Beds</th><th scope="col">Vacant Beds</th>
-          <th scope="col">Ready For Admission</th><th scope="col">Under IP Care</th><th scope="col">Marked for Discharge</th><th scope="col">Action</th>
-        </tr></thead>
-        <tbody>{wards.map((ward) => <WardRow key={ward.id} ward={ward} onOpen={onOpen} />)}</tbody>
-      </table></div>}
-    {wards.length > 0 && <p className="table-footer">Select a count to open those patients in the Patient List.</p>}
-  </section>
 }
 
 export default function App() {

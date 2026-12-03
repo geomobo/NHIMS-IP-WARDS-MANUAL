@@ -213,7 +213,6 @@
 .details-line b { font-size: 13px; font-weight: 800; }
 .details-admission { display: block; font-size: 13px; font-weight: 800; }
 .details-location { display: block; color: #2f68b0; font-size: 12px; font-weight: 800; }
-.details-tag { display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 3px; background: #fff1cc; color: #6b4f00; font-size: 11px; font-weight: 700; }
 .details-icons { display: flex; gap: 4px; margin-top: 5px; }
 .details-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #167f8e; }
 .details-icon svg { width: 22px; height: 22px; }
@@ -221,6 +220,7 @@
 .reason-cell { max-width: 240px; overflow-wrap: anywhere; }
 .admission-cell span { display: block; }
 .admission-type { margin-top: 2px; text-transform: uppercase; }
+.amount-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .icon-cell { width: 56px; text-align: center; }
 .nhims-table .icon-cell { text-align: center; }
 .column-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #2f77bd; }
@@ -261,7 +261,12 @@
 .dialog-note { color: var(--muted); font-size: 13px; }
 .mark-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .required-mark { margin-left: 2px; color: #c0392b; }
-.pending-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.advice-form { display: grid; gap: 12px; padding-top: 4px; }
+.advice-form h3 { color: var(--nh-indigo-dark); font-size: 13px; font-weight: 750; }
+.cpoe-grid .advice-text { min-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cpoe-grid .nowrap { white-space: nowrap; }
+/* Two columns, as on the manual: ServiceOrders | Pharmacy Orders, Pharmacy Return | BloodComponent, OT. */
+.pending-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pending-section { padding: 8px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-muted); font-size: 12px; }
 .pending-section h3 { margin-bottom: 4px; color: var(--nh-indigo-dark); font-size: 12px; font-weight: 750; }
 .pending-section ul { margin: 0; padding-left: 16px; }
@@ -288,6 +293,12 @@
 .cpoe-patient dt::after { content: " :"; }
 .cpoe-patient dd { margin: 0; overflow-wrap: anywhere; }
 .cpoe-patient .is-wide { flex-basis: 100%; }
+.cpoe-patient-rows { display: grid; gap: 6px; min-width: 0; }
+.cpoe-patient .cpoe-link { padding: 0; font-size: 12px; }
+.remarks-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.advice-panel { display: grid; gap: 10px; }
+.advice-panel .advice-form { max-width: 720px; }
+.advice-actions { display: flex; gap: 6px; }
 .cpoe-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 2px; }
 .cpoe-controls label { display: inline-flex; align-items: center; gap: 8px; color: #8b2f2f; font-size: 12px; font-weight: 700; }
 .cpoe-controls .field-control { min-width: min(240px, 60vw); min-height: 30px; padding: 3px 6px; border-radius: 3px; font-size: 12px; }
@@ -317,6 +328,8 @@
 .dx-order { display: grid; gap: 8px; padding: 10px; border: 1px solid #d3d3d3; background: #f7f7f7; }
 .dx-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .dx-filters .field-control { min-height: 32px; padding: 4px 8px; border-radius: 3px; font-size: 12px; }
+/* As in NHIMS, each filter's label sits to the left of its field. */
+.dx-filters .form-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
 .dx-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px; max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .dx-check { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: #fff; cursor: pointer; }
 .dx-check.is-checked { border-color: var(--nh-indigo-border); background: var(--nh-indigo-soft); }
@@ -325,18 +338,36 @@
 .dx-check em { margin-left: auto; color: #25624e; font-size: 11px; font-style: normal; font-weight: 700; }
 .dx-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
 .dx-name small { color: var(--muted); font-size: 11px; }
-.dx-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: 12px; }
+.dx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; color: var(--muted); font-size: 12px; }
+.dx-toggles { display: inline-flex; gap: 2px; }
+.dx-toggle { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #3c84c8; }
+.dx-toggle svg { width: 22px; height: 22px; }
+.dx-toggle:hover:not(:disabled) { background: #e3edf8; }
+.dx-toggle:disabled { opacity: 0.35; }
+.dx-picked { min-width: 0; overflow-wrap: anywhere; }
 
 .rx-mode { padding: 4px 8px; background: #dcdcdc; font-size: 12px; }
 .rx-mode label { display: inline-flex; align-items: center; gap: 6px; }
-.rx-search { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; }
+.rx-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 10px; }
 .rx-box { display: grid; grid-template-rows: auto 1fr; min-height: 150px; border: 1px solid #b9b9b9; background: #fff; }
-.rx-box.is-unavailable { background: #f6f6f6; }
 .rx-box-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; padding: 4px 6px; border-bottom: 1px solid #b9b9b9; background: #eee; font-size: 12px; }
 .rx-box-head label { display: inline-flex; align-items: center; gap: 8px; }
 .rx-box-head input { width: min(240px, 50vw); min-height: 28px; padding: 2px 6px; border: 1px solid #aaa; border-radius: 2px; font-size: 12px; }
 .rx-results { max-height: 230px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .rx-results li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid #eee; }
+.rx-results li.is-selected { background: var(--nh-indigo-soft); }
+.rx-actions { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+/* The yellow ▼ beside a generic name lists its items in Trade, as in NHIMS. */
+.rx-items { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid #c79a1e; border-radius: 50%; background: #f6c94e; color: #4d3900; }
+.rx-items svg { width: 16px; height: 16px; }
+.rx-items:hover { background: #efb928; }
+.rx-items[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--nh-indigo); }
+.rx-trade-for { color: var(--muted); font-weight: 650; }
+.rx-trade { max-height: 230px; overflow-y: auto; }
+.rx-trade .cpoe-grid th { position: sticky; z-index: 1; top: 0; }
+.rx-trade .cpoe-grid td { padding: 4px 6px; }
+.rx-stock { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-stock.is-empty { color: #b3362f; }
 .rx-hint { padding: 10px; color: var(--muted); font-size: 12px; }
 .btn-add { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 28px; padding: 3px 10px; border: 1px solid #256b29; border-radius: 4px; background: #2e7d32; color: #fff; font-size: 12px; font-weight: 700; }
 .btn-add:hover:not(:disabled) { background: #256b29; }
@@ -354,19 +385,23 @@
 .cpoe-grid tr.is-invalid td { background: #fdeeee; }
 .cpoe-grid.is-readonly td { color: var(--text); }
 /* The pharmacy grid scrolls sideways on narrow screens; its Action column stays in view. */
-.rx-grid { min-width: 1240px; }
+.rx-grid { min-width: 1300px; }
 .rx-grid th { white-space: normal; }
-.rx-grid td:nth-child(2) { min-width: 134px; }
-.rx-grid td:nth-child(3) { min-width: 92px; }
-.rx-grid td:nth-child(5) { min-width: 176px; }
-.rx-grid td:nth-child(8) { min-width: 92px; }
-.rx-grid td:nth-child(9) { min-width: 112px; }
-.rx-grid td:nth-child(10) { min-width: 124px; }
-.rx-grid td:nth-child(11) { min-width: 116px; }
+.rx-grid td:nth-child(1) { min-width: 116px; }
+.rx-grid td:nth-child(2) { min-width: 130px; }
+.rx-generic select { margin-top: 4px; }
+.rx-grid td:nth-child(3) { min-width: 142px; }
+.rx-grid td:nth-child(4) { min-width: 80px; }
+.rx-grid td:nth-child(6) { min-width: 176px; }
+.rx-grid td:nth-child(9) { min-width: 90px; }
+.rx-grid td:nth-child(10) { min-width: 100px; }
+.rx-grid td:nth-child(11) { min-width: 124px; }
+.rx-grid td:nth-child(12) { min-width: 74px; }
 .rx-grid :is(th, td):last-child { position: sticky; z-index: 1; right: 0; background: #fff; box-shadow: inset 1px 0 0 #d3d3d3; }
 .rx-grid th:last-child { background: #eee; }
 .rx-grid tr.is-invalid td:last-child { background: #fdeeee; }
-.rx-grid output { font-weight: 700; white-space: nowrap; }
+.rx-grid output { font-weight: 700; }
+.rx-grid output .grid-sub { font-weight: 400; }
 .grid-empty { padding: 14px; color: var(--muted); text-align: center; }
 .grid-sub { display: block; color: var(--muted); font-size: 11px; }
 .grid-center { text-align: center; }
@@ -415,7 +450,7 @@ button.material-option:hover:not(:disabled) { border-color: var(--nh-indigo-bord
   .app-main.is-workbench { padding: 8px 8px 24px; }
   .criteria-layout, .criteria-form { grid-template-columns: minmax(0, 1fr); }
   .criteria-row { grid-template-columns: minmax(0, 1fr) 62px minmax(0, 1fr) 60px; }
-  .receive-fields { grid-template-columns: minmax(0, 1fr); }
+  .receive-fields, .pending-grid { grid-template-columns: minmax(0, 1fr); }
   .cpoe-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cpoe-patient { grid-template-columns: minmax(0, 1fr); }
   .module-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

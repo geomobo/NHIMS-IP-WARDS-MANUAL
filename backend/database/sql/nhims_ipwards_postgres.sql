@@ -2,7 +2,7 @@
 -- NHIMS IP/Wards - PostgreSQL database script (schema + demo data)
 --
 -- Same tables, columns, constraints and index names that
--- `php artisan migrate` creates on PostgreSQL (migrations 000000 to 000011),
+-- `php artisan migrate` creates on PostgreSQL (migrations 000000 to 000014),
 -- plus the demo data from DatabaseSeeder. The `migrations` table is filled in
 -- too, so Laravel treats this database as already migrated.
 --
@@ -29,8 +29,8 @@
 
 -- RESET (deletes every table and all its data; uncomment only to start over)
 -- DROP TABLE IF EXISTS
---     order_drafts, admission_transfers, admission_requests, discharge_records,
---     order_items, orders, catalog_items, admission_events, beds, admissions,
+--     nursing_advices, order_drafts, admission_transfers, admission_requests, discharge_records,
+--     order_items, orders, catalog_item_stocks, catalog_items, admission_events, beds, admissions,
 --     admission_types, discharge_types, physicians, patients, sessions,
 --     user_wards, wards, users, migrations
 -- CASCADE;
@@ -91,6 +91,12 @@ CREATE TABLE patients (
     id             bigserial    NOT NULL,
     patient_number varchar(40)  NOT NULL,
     name           varchar(160) NOT NULL,
+    -- Registration details for the order entry banner (Sex, Age, Phone, Religion, Occupation).
+    sex            varchar(10)  NULL,
+    birth_date     date         NULL,
+    phone          varchar(30)  NULL,
+    religion       varchar(60)  NULL,
+    occupation     varchar(100) NULL,
     CONSTRAINT patients_pkey PRIMARY KEY (id),
     CONSTRAINT patients_patient_number_unique UNIQUE (patient_number)
 );
@@ -142,10 +148,21 @@ CREATE TABLE admissions (
     status           varchar(255)                NOT NULL DEFAULT 'ready_for_admission',
     created_at       timestamp(0) with time zone NULL,
     updated_at       timestamp(0) with time zone NULL,
+    sponsor          varchar(60)                 NOT NULL DEFAULT 'Cash', -- Patient List "Sponsor"
+    balance_amount   decimal(12, 2)              NOT NULL DEFAULT 0,      -- Patient List "Bal. Amt"
+    -- Order entry banner: AdmittingDoctor, Patient Condition, Weight, Patient Category,
+    -- Patient Classification (PAY or SERVICE) and Waiver Flag Applicable.
+    admitting_doctor_id    bigint       NULL,
+    patient_condition      varchar(100) NULL,
+    weight_kg              decimal(5, 2) NULL,
+    patient_category       varchar(60)  NULL,
+    patient_classification varchar(20)  NULL,
+    waiver_flag            boolean      NOT NULL DEFAULT false,
     CONSTRAINT admissions_pkey PRIMARY KEY (id),
     CONSTRAINT admissions_status_check CHECK (status IN ('ready_for_admission', 'under_ip_care', 'discharged')),
     CONSTRAINT admissions_patient_id_foreign FOREIGN KEY (patient_id) REFERENCES patients (id) ON DELETE RESTRICT,
     CONSTRAINT admissions_ward_id_foreign FOREIGN KEY (ward_id) REFERENCES wards (id) ON DELETE RESTRICT,
+    CONSTRAINT admissions_admitting_doctor_id_foreign FOREIGN KEY (admitting_doctor_id) REFERENCES physicians (id) ON DELETE RESTRICT,
     CONSTRAINT admissions_admission_number_unique UNIQUE (admission_number)
 );
 CREATE INDEX admissions_ward_id_status_index ON admissions (ward_id, status);
@@ -241,11 +258,27 @@ CREATE TABLE catalog_items (
     active         boolean      NOT NULL DEFAULT true,
     department     varchar(100) NULL,
     service_center varchar(100) NULL,
+    item_name      varchar(160) NULL, -- Pharmacy "Item Name" of a generic drug
+    -- A drug item's dosage form and strength (shown under the generic name) and usual route.
+    dosage_form    varchar(40)  NULL,
+    strength       varchar(60)  NULL,
+    default_route  varchar(40)  NULL,
     CONSTRAINT catalog_items_pkey PRIMARY KEY (id),
     CONSTRAINT catalog_items_type_check CHECK (type IN ('diagnostic', 'drug', 'supply')),
     CONSTRAINT catalog_items_code_unique UNIQUE (code)
 );
 CREATE INDEX catalog_items_type_active_index ON catalog_items (type, active);
+
+-- Stock on hand of each drug item per store, shown in the Pharmacy "Trade" list. IP/Wards only reads it.
+CREATE TABLE catalog_item_stocks (
+    id              bigserial      NOT NULL,
+    catalog_item_id bigint         NOT NULL,
+    store           varchar(100)   NOT NULL,
+    quantity        decimal(12, 2) NOT NULL DEFAULT 0,
+    CONSTRAINT catalog_item_stocks_pkey PRIMARY KEY (id),
+    CONSTRAINT catalog_item_stocks_catalog_item_id_foreign FOREIGN KEY (catalog_item_id) REFERENCES catalog_items (id) ON DELETE RESTRICT,
+    CONSTRAINT catalog_item_stocks_catalog_item_id_store_unique UNIQUE (catalog_item_id, store)
+);
 
 CREATE TABLE orders (
     id                   bigserial                   NOT NULL,
@@ -283,6 +316,7 @@ CREATE TABLE order_items (
     store                varchar(100)                NULL,
     remarks              varchar(500)                NULL,
     discharge_medication boolean                     NOT NULL DEFAULT false,
+    route                varchar(40)                 NULL, -- drug lines: Oral, IV, IM, ...
     CONSTRAINT order_items_pkey PRIMARY KEY (id),
     CONSTRAINT order_items_order_id_foreign FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
     CONSTRAINT order_items_catalog_item_id_foreign FOREIGN KEY (catalog_item_id) REFERENCES catalog_items (id) ON DELETE RESTRICT,
@@ -300,6 +334,27 @@ CREATE TABLE order_drafts (
     CONSTRAINT order_drafts_admission_id_foreign FOREIGN KEY (admission_id) REFERENCES admissions (id) ON DELETE CASCADE,
     CONSTRAINT order_drafts_user_id_foreign FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT order_drafts_admission_id_user_id_unique UNIQUE (admission_id, user_id)
+);
+
+-- -----------------------------------------------------------------------------
+-- Nursing advice (Patient List "Nursing Advice" column): a doctor's
+-- instructions to the ward nurses for one admission.
+-- -----------------------------------------------------------------------------
+
+CREATE TABLE nursing_advices (
+    id                  bigserial                   NOT NULL,
+    admission_id        bigint                      NOT NULL,
+    physician_id        bigint                      NOT NULL,
+    advice              varchar(1000)               NOT NULL,
+    request_key         varchar(100)                NOT NULL,
+    request_fingerprint char(64)                    NOT NULL,
+    created_by          bigint                      NOT NULL,
+    created_at          timestamp(0) with time zone NOT NULL,
+    CONSTRAINT nursing_advices_pkey PRIMARY KEY (id),
+    CONSTRAINT nursing_advices_admission_id_foreign FOREIGN KEY (admission_id) REFERENCES admissions (id) ON DELETE RESTRICT,
+    CONSTRAINT nursing_advices_physician_id_foreign FOREIGN KEY (physician_id) REFERENCES physicians (id) ON DELETE RESTRICT,
+    CONSTRAINT nursing_advices_created_by_foreign FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT,
+    CONSTRAINT nursing_advices_admission_id_request_key_unique UNIQUE (admission_id, request_key)
 );
 
 -- -----------------------------------------------------------------------------
@@ -332,7 +387,7 @@ CREATE TABLE discharge_records (
 );
 
 -- -----------------------------------------------------------------------------
--- Laravel's migration log: marks migrations 000000 to 000011 as already run.
+-- Laravel's migration log: marks migrations 000000 to 000014 as already run.
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE migrations (
@@ -354,7 +409,10 @@ INSERT INTO migrations (migration, batch) VALUES
     ('2026_12_02_000008_create_admission_transfers_table', 1),
     ('2026_12_02_000009_add_final_discharge_details', 1),
     ('2026_12_02_000010_add_order_entry_and_discharge_planning_details', 1),
-    ('2026_12_02_000011_create_order_drafts_table', 1);
+    ('2026_12_02_000011_create_order_drafts_table', 1),
+    ('2026_12_03_000012_add_patient_list_billing_and_nursing_advice', 1),
+    ('2026_12_03_000013_add_order_entry_patient_details', 1),
+    ('2026_12_03_000014_add_pharmacy_items_stock_and_route', 1);
 
 -- =============================================================================
 -- DEMO DATA (same as `php artisan db:seed`; all names are fictional)
@@ -399,35 +457,51 @@ CROSS JOIN generate_series(1, 8) AS n
 ORDER BY w.id, n;
 
 -- PT-2600xx are admitted; PT-2601xx are registered without an admission.
-INSERT INTO patients (patient_number, name) VALUES
-    ('PT-260001', 'Isabel Santos'),
-    ('PT-260002', 'Gabriel Lim'),
-    ('PT-260003', 'Elena Bautista'),
-    ('PT-260004', 'Miguel Flores'),
-    ('PT-260005', 'Lucia Mendoza'),
-    ('PT-260006', 'Rafael Aquino'),
-    ('PT-260101', 'Carmen Villareal'),
-    ('PT-260102', 'Diego Ramos'),
-    ('PT-260103', 'Rosa Navarro'),
-    ('PT-260104', 'Antonio Garcia'),
-    ('PT-260105', 'Teresa Domingo'),
-    ('PT-260106', 'Jose Pascual');
+INSERT INTO patients (patient_number, name, sex, birth_date, phone, religion, occupation) VALUES
+    ('PT-260001', 'Isabel Santos',    'Female', '1994-03-14', '0917-000-0001', 'Roman Catholic',    'Teacher'),
+    ('PT-260002', 'Gabriel Lim',      'Male',   '1971-08-02', '0917-000-0002', 'Christian',         'Civil Engineer'),
+    ('PT-260003', 'Elena Bautista',   'Female', '1958-11-23', '0917-000-0003', 'Roman Catholic',    'Retired'),
+    ('PT-260004', 'Miguel Flores',    'Male',   '1989-05-30', '0917-000-0004', 'Iglesia ni Cristo', 'Driver'),
+    ('PT-260005', 'Lucia Mendoza',    'Female', '2001-01-09', '0917-000-0005', 'Roman Catholic',    'Student'),
+    ('PT-260006', 'Rafael Aquino',    'Male',   '1966-09-17', '0917-000-0006', 'Islam',             'Farmer'),
+    ('PT-260101', 'Carmen Villareal', 'Female', '1979-04-21', '0917-000-0101', 'Roman Catholic',    'Vendor'),
+    ('PT-260102', 'Diego Ramos',      'Male',   '1998-12-05', '0917-000-0102', 'Christian',         'Call Center Agent'),
+    ('PT-260103', 'Rosa Navarro',     'Female', '1962-07-11', '0917-000-0103', 'Roman Catholic',    'Housekeeper'),
+    ('PT-260104', 'Antonio Garcia',   'Male',   '1985-02-27', '0917-000-0104', 'Roman Catholic',    'Mechanic'),
+    ('PT-260105', 'Teresa Domingo',   'Female', '1990-10-03', '0917-000-0105', 'Christian',         'Nurse'),
+    ('PT-260106', 'Jose Pascual',     'Male',   '1955-06-19', '0917-000-0106', 'Roman Catholic',    'Retired');
 
 -- Admissions already received in the ward (under_ip_care) were updated 20 minutes after admission.
-INSERT INTO admissions (patient_id, ward_id, admission_number, bed, admitted_at, status, created_at, updated_at)
+INSERT INTO admissions (patient_id, ward_id, admission_number, bed, admitted_at, status, created_at, updated_at, sponsor, balance_amount)
 SELECT p.id, w.id, v.admission_number, v.bed, v.admitted_at, v.status, v.admitted_at,
-       CASE WHEN v.status = 'under_ip_care' THEN v.admitted_at + interval '20 minutes' ELSE v.admitted_at END
+       CASE WHEN v.status = 'under_ip_care' THEN v.admitted_at + interval '20 minutes' ELSE v.admitted_at END,
+       v.sponsor, v.balance_amount
 FROM (VALUES
-    ('ADM-260001', 'PT-260001', 'MED',  'M-01', timestamptz '2026-12-02 01:20:00+00', 'ready_for_admission'),
-    ('ADM-260002', 'PT-260002', 'MED',  'M-02', timestamptz '2026-12-02 00:45:00+00', 'under_ip_care'),
-    ('ADM-260003', 'PT-260003', 'MED',  'M-03', timestamptz '2026-12-02 00:10:00+00', 'ready_for_admission'),
-    ('ADM-260004', 'PT-260004', 'MED',  'M-04', timestamptz '2026-12-01 23:40:00+00', 'under_ip_care'),
-    ('ADM-260005', 'PT-260005', 'SURG', 'S-01', timestamptz '2026-12-02 01:10:00+00', 'ready_for_admission'),
-    ('ADM-260006', 'PT-260006', 'SURG', 'S-02', timestamptz '2026-12-02 00:25:00+00', 'under_ip_care')
-) AS v (admission_number, patient_number, ward_code, bed, admitted_at, status)
+    ('ADM-260001', 'PT-260001', 'MED',  'M-01', timestamptz '2026-12-02 01:20:00+00', 'ready_for_admission', 'Cash',       0.00),
+    ('ADM-260002', 'PT-260002', 'MED',  'M-02', timestamptz '2026-12-02 00:45:00+00', 'under_ip_care',       'PhilHealth', 1250.00),
+    ('ADM-260003', 'PT-260003', 'MED',  'M-03', timestamptz '2026-12-02 00:10:00+00', 'ready_for_admission', 'Cash',       0.00),
+    ('ADM-260004', 'PT-260004', 'MED',  'M-04', timestamptz '2026-12-01 23:40:00+00', 'under_ip_care',       'Cash',       3480.50),
+    ('ADM-260005', 'PT-260005', 'SURG', 'S-01', timestamptz '2026-12-02 01:10:00+00', 'ready_for_admission', 'PhilHealth', 0.00),
+    ('ADM-260006', 'PT-260006', 'SURG', 'S-02', timestamptz '2026-12-02 00:25:00+00', 'under_ip_care',       'HMO',        860.00)
+) AS v (admission_number, patient_number, ward_code, bed, admitted_at, status, sponsor, balance_amount)
 JOIN patients p ON p.patient_number = v.patient_number
 JOIN wards w ON w.code = v.ward_code
 ORDER BY v.admission_number;
+
+-- Order entry banner details of each admission.
+UPDATE admissions a
+SET admitting_doctor_id = ph.id, patient_condition = v.patient_condition, weight_kg = v.weight_kg,
+    patient_category = v.patient_category, patient_classification = v.patient_classification, waiver_flag = v.waiver_flag
+FROM (VALUES
+    ('ADM-260001', 'DEMO-PHYS-02', 'Stable',          54.50::decimal, NULL,             'SERVICE', false),
+    ('ADM-260002', 'DEMO-PHYS-02', 'Stable',          78.00,          NULL,             'PAY',     false),
+    ('ADM-260003', 'DEMO-PHYS-01', 'Guarded',         61.20,          'Senior Citizen', 'SERVICE', true),
+    ('ADM-260004', 'DEMO-PHYS-03', 'Guarded',         82.40,          NULL,             'PAY',     false),
+    ('ADM-260005', 'DEMO-PHYS-01', 'Surgery Pending', 50.00,          NULL,             'SERVICE', false),
+    ('ADM-260006', 'DEMO-PHYS-03', 'Surgery Pending', NULL,           'Senior Citizen', 'PAY',     false)
+) AS v (admission_number, doctor_code, patient_condition, weight_kg, patient_category, patient_classification, waiver_flag)
+JOIN physicians ph ON ph.code = v.doctor_code
+WHERE a.admission_number = v.admission_number;
 
 INSERT INTO admission_events (admission_id, event, staff_id, occurred_at)
 SELECT a.id, 'received', u.id, a.admitted_at + interval '20 minutes'
@@ -441,22 +515,50 @@ JOIN users u ON u.employee_id = v.employee_id
 ORDER BY v.admission_number;
 
 INSERT INTO catalog_items (type, code, name, unit, department, service_center) VALUES
-    ('diagnostic', 'LAB-CBC',     'Complete Blood Count',   'test',   'Laboratory', 'Clinical Laboratory'),
-    ('diagnostic', 'LAB-URINE',   'Urinalysis',             'test',   'Laboratory', 'Clinical Laboratory'),
-    ('diagnostic', 'LAB-GLUCOSE', 'Blood Glucose',          'test',   'Laboratory', 'Clinical Laboratory'),
-    ('diagnostic', 'RAD-CXR',     'Chest X-ray',            'exam',   'Radiology',  'X-ray'),
-    ('diagnostic', 'RAD-ABD-XR',  'Abdominal X-ray',        'exam',   'Radiology',  'X-ray'),
-    ('diagnostic', 'US-ABD',      'Abdominal Ultrasound',   'exam',   'Radiology',  'Ultrasound'),
-    ('diagnostic', 'US-PELVIS',   'Pelvic Ultrasound',      'exam',   'Radiology',  'Ultrasound'),
-    ('diagnostic', 'CT-HEAD',     'Head CT Scan',           'exam',   'Radiology',  'CT Scan'),
-    ('drug',       'RX-PARA',     'Paracetamol',            'tablet', NULL, NULL),
-    ('drug',       'RX-CET',      'Cetirizine',             'tablet', NULL, NULL),
-    ('drug',       'RX-ORS',      'Oral Rehydration Salts', 'sachet', NULL, NULL),
-    ('drug',       'RX-LORA',     'Loratadine',             'tablet', NULL, NULL),
-    ('supply',     'SUP-GZ',      'Sterile Gauze',          'pack',   NULL, NULL),
-    ('supply',     'SUP-GL',      'Examination Gloves',     'pair',   NULL, NULL),
-    ('supply',     'SUP-TAPE',    'Medical Tape',           'roll',   NULL, NULL),
-    ('supply',     'SUP-ALC',     'Alcohol Swabs',          'pack',   NULL, NULL);
+    ('diagnostic', 'LAB-CBC',     'Complete Blood Count', 'test', 'Laboratory', 'Clinical Laboratory'),
+    ('diagnostic', 'LAB-URINE',   'Urinalysis',           'test', 'Laboratory', 'Clinical Laboratory'),
+    ('diagnostic', 'LAB-GLUCOSE', 'Blood Glucose',        'test', 'Laboratory', 'Clinical Laboratory'),
+    ('diagnostic', 'RAD-CXR',     'Chest X-ray',          'exam', 'Radiology',  'X-ray'),
+    ('diagnostic', 'RAD-ABD-XR',  'Abdominal X-ray',      'exam', 'Radiology',  'X-ray'),
+    ('diagnostic', 'US-ABD',      'Abdominal Ultrasound', 'exam', 'Radiology',  'Ultrasound'),
+    ('diagnostic', 'US-PELVIS',   'Pelvic Ultrasound',    'exam', 'Radiology',  'Ultrasound'),
+    ('diagnostic', 'CT-HEAD',     'Head CT Scan',         'exam', 'Radiology',  'CT Scan');
+
+-- Drugs: generic name, the stocked item (Pharmacy "Item Name"), dosage form, strength and usual route.
+INSERT INTO catalog_items (type, code, name, item_name, unit, dosage_form, strength, default_route) VALUES
+    ('drug', 'RX-PARA',      'Paracetamol',            'Paracetamol 500 mg Tablet',            'tablet',  'Tablet',  '500 mg',      'Oral'),
+    ('drug', 'RX-PARA-SYR',  'Paracetamol',            'Paracetamol 250 mg/5 mL Syrup, 60 mL', 'bottle',  'Syrup',   '250 mg/5 mL', 'Oral'),
+    ('drug', 'RX-PARA-AMP',  'Paracetamol',            'Paracetamol 150 mg/mL, 2 mL Ampule',   'ampule',  'Ampule',  '150 mg/mL',   'IV'),
+    ('drug', 'RX-CET',       'Cetirizine',             'Cetirizine 10 mg Tablet',              'tablet',  'Tablet',  '10 mg',       'Oral'),
+    ('drug', 'RX-ORS',       'Oral Rehydration Salts', 'Oral Rehydration Salts 20.5 g Sachet', 'sachet',  'Sachet',  '20.5 g',      'Oral'),
+    ('drug', 'RX-LORA',      'Loratadine',             'Loratadine 10 mg Tablet',              'tablet',  'Tablet',  '10 mg',       'Oral'),
+    ('drug', 'RX-CEFTRI',    'Ceftriaxone',            'Ceftriaxone 1 g Vial',                 'vial',    'Vial',    '1 g',         'IV'),
+    ('drug', 'RX-OMEP-CAP',  'Omeprazole',             'Omeprazole 20 mg Capsule',             'capsule', 'Capsule', '20 mg',       'Oral'),
+    ('drug', 'RX-OMEP-VIAL', 'Omeprazole',             'Omeprazole 40 mg Vial',                'vial',    'Vial',    '40 mg',       'IV');
+
+INSERT INTO catalog_items (type, code, name, unit) VALUES
+    ('supply', 'SUP-GZ',   'Sterile Gauze',      'pack'),
+    ('supply', 'SUP-GL',   'Examination Gloves', 'pair'),
+    ('supply', 'SUP-TAPE', 'Medical Tape',       'roll'),
+    ('supply', 'SUP-ALC',  'Alcohol Swabs',      'pack');
+
+-- Stock of each drug item in IP Pharmacy, Pharmacy Satellite and Central Supply (the Pharmacy "Trade" list).
+INSERT INTO catalog_item_stocks (catalog_item_id, store, quantity)
+SELECT c.id, s.store, CASE s.store WHEN 'IP Pharmacy' THEN v.ip_pharmacy WHEN 'Pharmacy Satellite' THEN v.satellite ELSE v.central END
+FROM (VALUES
+    ('RX-PARA',      4941, 1200, 14996),
+    ('RX-PARA-SYR',    85,   20,   300),
+    ('RX-PARA-AMP',   240,    0,  1500),
+    ('RX-CET',        600,  150,  2000),
+    ('RX-ORS',        310,    0,   900),
+    ('RX-LORA',       420,   80,  1500),
+    ('RX-CEFTRI',     180,   40,  1000),
+    ('RX-OMEP-CAP',   900,  200,  3000),
+    ('RX-OMEP-VIAL',    0,    0,   350)
+) AS v (code, ip_pharmacy, satellite, central)
+JOIN catalog_items c ON c.code = v.code
+CROSS JOIN (VALUES (1, 'IP Pharmacy'), (2, 'Pharmacy Satellite'), (3, 'Central Supply')) AS s (position, store)
+ORDER BY c.id, s.position;
 
 -- Pending admission requests, waiting in the Admission Requests list.
 INSERT INTO admission_requests
@@ -499,5 +601,33 @@ JOIN users u ON u.employee_id = v.employee_id
 JOIN physicians ph ON ph.code = v.physician_code
 JOIN admission_types t ON t.code = v.type_code
 ORDER BY v.request_number;
+
+-- Remarks on two admitted requests, opened from "Remarks" in the order entry banner.
+UPDATE admission_requests r SET remarks = v.remarks
+FROM (VALUES
+    ('AR-SEED-02', 'Diabetic diet. The patient brought a personal glucometer.'),
+    ('AR-SEED-05', 'For appendectomy once cleared by anesthesia.')
+) AS v (request_number, remarks)
+WHERE r.request_number = v.request_number;
+
+-- Nursing advice for the admissions under IP care, entered 40 minutes after admission.
+-- The fingerprint is the SHA-256 of the same JSON the app hashes when the advice is saved.
+INSERT INTO nursing_advices
+    (admission_id, physician_id, advice, request_key, request_fingerprint, created_by, created_at)
+SELECT a.id, ph.id, v.advice, 'seed-' || lower(v.admission_number),
+       encode(sha256(convert_to('{"physician_id":' || ph.id || ',"advice":"' || v.advice || '"}', 'UTF8')), 'hex'),
+       u.id, a.admitted_at + interval '40 minutes'
+FROM (VALUES
+    ('ADM-260002', 'WARD001', 'DEMO-PHYS-02',
+     'Check capillary blood glucose before meals and at bedtime. Notify the doctor of a reading below 70 or above 300.'),
+    ('ADM-260004', 'WARD001', 'DEMO-PHYS-01',
+     'Monitor blood pressure every hour. Notify the doctor if the systolic pressure is above 180 mmHg.'),
+    ('ADM-260006', 'WARD002', 'DEMO-PHYS-02',
+     'Keep the patient nothing by mouth after midnight before surgery. Record intake and output every shift.')
+) AS v (admission_number, employee_id, physician_code, advice)
+JOIN admissions a ON a.admission_number = v.admission_number
+JOIN users u ON u.employee_id = v.employee_id
+JOIN physicians ph ON ph.code = v.physician_code
+ORDER BY v.admission_number;
 
 COMMIT;

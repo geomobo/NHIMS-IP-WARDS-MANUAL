@@ -40,6 +40,30 @@ export function manilaInput(value = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
 }
 
+const amountFormat = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** An amount as NHIMS shows it, for example 1,250.00. */
+export function formatAmount(value) {
+  return value === null || value === undefined || value === '' ? '—' : amountFormat.format(Number(value))
+}
+
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+/** Age as NHIMS shows it, such as 29 Years 8 Months, from a YYYY-MM-DD birth date and today's date in the Philippines. */
+export function ageText(birthDate) {
+  const birth = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate ?? '')
+  const today = /^(\d{4})-(\d{2})-(\d{2})/.exec(manilaInput())
+  if (!birth || !today) return '—'
+  const [birthYear, birthMonth, birthDay] = birth.slice(1).map(Number)
+  const [year, month, day] = today.slice(1).map(Number)
+  const months = (year - birthYear) * 12 + (month - birthMonth) - (day < birthDay ? 1 : 0)
+  if (months < 0) return '—'
+  if (months === 0) {
+    return plural(Math.round((Date.UTC(year, month - 1, day) - Date.UTC(birthYear, birthMonth - 1, birthDay)) / 86_400_000), 'Day')
+  }
+  return `${plural(Math.floor(months / 12), 'Year')} ${plural(months % 12, 'Month')}`
+}
+
 export function initials(name) {
   return name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '—'
 }

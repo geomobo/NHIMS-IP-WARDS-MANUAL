@@ -1,8 +1,8 @@
 import React, { useId, useState } from 'react'
 import { api } from './api'
 import {
-  IN_CARE, LoadError, Loading, Modal, READY, RecordDetails, formatDate, formatDateTime, manilaInput, printSheet, statusLabels,
-  useAction, useResource, visitLabel, wardBed,
+  IN_CARE, LoadError, Loading, Modal, READY, RecordDetails, formatDate, formatDateTime, manilaInput, newRequestKey, printSheet,
+  statusLabels, useAction, useResource, visitLabel, wardBed,
 } from './ui.jsx'
 
 const paymentTypes = { default: 'Default' }
@@ -15,10 +15,10 @@ export function statusText(admission) {
   return statusLabels[admission.status] ?? admission.status
 }
 
-/** Patient lines at the top of the Receive Patient and discharge popups. */
+/** Patient lines at the top of the Receive Patient and discharge popups: name and sex, as in "TUMOLVA, MALE". */
 export function PatientBanner({ admission, showVisit = false }) {
   return <div className="patient-banner">
-    <strong className="patient-banner-name">{admission.patient_name}</strong>
+    <strong className="patient-banner-name">{admission.patient_name}{admission.sex ? `, ${admission.sex}` : ''}</strong>
     <span>{admission.patient_number}</span>
     <span>{admission.admission_number}, {statusText(admission)}</span>
     <span className="patient-banner-location">{wardBed(admission)}</span>
@@ -220,7 +220,9 @@ export function AdviceDischargeDialog({ admission, onClose, onChanged }) {
 }
 
 function itemSummary(item) {
-  return item.type === 'diagnostic' || !item.quantity ? item.name : `${item.name} · ${item.quantity} ${item.unit}`
+  // A drug shows its item, such as Paracetamol 500 mg Tablet, since a generic can be ordered as several items.
+  const name = item.item_name || item.name
+  return item.type === 'diagnostic' || !item.quantity ? name : `${name} · ${item.quantity} ${item.unit}`
 }
 
 function PendingSection({ title, empty, orders, loadError }) {
@@ -358,7 +360,8 @@ export const orderColumns = {
     ['Service Center', (item) => item.service_center],
   ],
   drug: [
-    ['Generic Name', (item) => item.name], ['Frequency', (item) => item.frequency], ['Dose', (item) => item.dose],
+    ['Generic Name', (item) => item.name], ['Item Name', (item) => item.item_name], ['Route', (item) => item.route],
+    ['Frequency', (item) => item.frequency], ['Dose', (item) => item.dose],
     ['Intake Qty', (item) => item.intake_quantity], ['Start Date', (item) => item.start_at && formatDateTime(item.start_at)],
     ['No.Days', (item) => item.days], ['Total Qty', (item) => `${item.quantity} ${item.unit}`], ['Priority', (item) => item.priority],
     ['Drug Instruction', (item) => item.instructions], ['Store', (item) => item.store], ['Remarks', (item) => item.remarks],
@@ -406,6 +409,106 @@ export function OrdersListDialog({ admission, title = 'Service and Drug Orders L
     </div>
     <DialogClose onClose={onClose} />
   </Modal>
+}
+
+/**
+ * The doctor's instructions to the ward nurses for one admission, newest first, and while the patient is
+ * under IP care the form to add one. Returns the content and the id of the form a Save button submits.
+ */
+function useNursingAdvice(admission, defaultPhysicianId) {
+  const resource = useResource(`/admissions/${admission.id}/nursing-advice`)
+  const { busy, error, run } = useAction()
+  const formId = useId()
+  // The same key is sent again if a save is retried, so a lost response cannot save the advice twice.
+  const [requestKey, setRequestKey] = useState(newRequestKey)
+  const [physicianId, setPhysicianId] = useState(defaultPhysicianId)
+  const [advice, setAdvice] = useState('')
+  const [saved, setSaved] = useState(false)
+  const data = resource.data
+  const current = data?.admission ?? admission
+  const canAdvise = Boolean(data) && current.status === IN_CARE
+
+  async function save(event) {
+    event.preventDefault()
+    setSaved(false)
+    const result = await run(async () => {
+      try {
+        return await api(`/admissions/${admission.id}/nursing-advice`, {
+          method: 'POST', body: { request_key: requestKey, physician_id: Number(physicianId), advice: advice.trim() },
+        })
+      } catch (failure) {
+        if (failure.status === 409) resource.reload()
+        throw failure
+      }
+    })
+    if (!result) return
+    setAdvice('')
+    setRequestKey(newRequestKey())
+    setSaved(true)
+    resource.reload()
+  }
+
+  let content
+  if (!data) {
+    content = resource.error ? <LoadError message={resource.error} onRetry={resource.reload} /> : <Loading>Loading nursing advice…</Loading>
+  } else {
+    content = <>
+      {!data.advices.length ? <p className="dialog-note">No nursing advice for this admission.</p>
+        : <div className="table-wrap"><table className="cpoe-grid is-readonly">
+          <thead><tr><th scope="col">Date</th><th scope="col">Advice</th><th scope="col">Consultant</th><th scope="col">Entered By</th></tr></thead>
+          <tbody>{data.advices.map((item) => <tr key={item.id}>
+            <td className="nowrap">{formatDateTime(item.created_at)}</td><td className="advice-text">{item.advice}</td>
+            <td>{item.physician}</td><td>{item.created_by}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      {canAdvise ? <form id={formId} className="advice-form" onSubmit={save}>
+        <h3>Add Nursing Advice</h3>
+        <label className="form-field"><span>Consultant<span className="required-mark" aria-hidden="true">*</span></span>
+          <select className="field-control" required value={physicianId} disabled={busy} onChange={(event) => setPhysicianId(event.target.value)}>
+            <option value="" disabled>-- Select --</option>
+            {data.physicians.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="form-field"><span>Advice<span className="required-mark" aria-hidden="true">*</span></span>
+          <textarea className="field-control" required maxLength={1000} value={advice} disabled={busy}
+            onChange={(event) => setAdvice(event.target.value)} />
+        </label>
+      </form> : <p className="dialog-note">{current.status === READY
+        ? 'Receive this patient before adding nursing advice.' : 'This patient has been discharged. Nursing advice can no longer be added.'}</p>}
+      {saved && <div className="alert is-success" role="status">Nursing advice saved.</div>}
+      {error && <div className="alert" role="alert">{error}</div>}
+    </>
+  }
+
+  return { busy, canAdvise, content, current, formId }
+}
+
+/** Nursing Advice icon on the Patient List. */
+export function NursingAdviceDialog({ admission, onClose }) {
+  const { busy, canAdvise, content, current, formId } = useNursingAdvice(admission,
+    admission.consultant_id ? String(admission.consultant_id) : '')
+
+  return <Modal title="Nursing Advice" onClose={onClose} busy={busy} className="dialog-nhims dialog-wide">
+    <div className="dialog-body dialog-stack">
+      <PatientBanner admission={current} />
+      {content}
+    </div>
+    <div className="dialog-footer nhims-actions">
+      {canAdvise && <button className="btn btn-primary" type="submit" form={formId} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>}
+      <button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose} autoFocus={!canAdvise}>Close</button>
+    </div>
+  </Modal>
+}
+
+/** The Nursing Advice tab of the order entry screen. New advice starts with the order's Consulting Doctor. */
+export function NursingAdvicePanel({ admission, physicianId }) {
+  const { busy, canAdvise, content, formId } = useNursingAdvice(admission, physicianId)
+  return <div className="advice-panel">
+    {content}
+    {canAdvise && <div className="advice-actions">
+      <button className="btn btn-primary" type="submit" form={formId} disabled={busy}>{busy ? 'Saving…' : 'Save Nursing Advice'}</button>
+    </div>}
+  </div>
 }
 
 /** LAB and RAD icons on the Patient List: the admission's laboratory or radiology services. */

@@ -60,6 +60,96 @@ class InpatientModuleSeeder extends Seeder
         foreach ($admitted as $request) {
             $this->admittedRequest(...$request);
         }
+
+        // Nursing advice for the admissions already under IP care, shown from the Patient List.
+        $advice = [
+            ['ADM-260002', 'WARD001', 'DEMO-PHYS-02',
+                'Check capillary blood glucose before meals and at bedtime. Notify the doctor of a reading below 70 or above 300.'],
+            ['ADM-260004', 'WARD001', 'DEMO-PHYS-01',
+                'Monitor blood pressure every hour. Notify the doctor if the systolic pressure is above 180 mmHg.'],
+            ['ADM-260006', 'WARD002', 'DEMO-PHYS-02',
+                'Keep the patient nothing by mouth after midnight before surgery. Record intake and output every shift.'],
+        ];
+        foreach ($advice as $entry) {
+            $this->nursingAdvice(...$entry);
+        }
+
+        $this->bannerDetails();
+    }
+
+    /**
+     * The details in the patient banner of the order entry screen: registration details of every demo patient,
+     * and the admitting doctor, condition, weight, category, classification and waiver of each demo admission.
+     */
+    private function bannerDetails(): void
+    {
+        $patients = [
+            'PT-260001' => ['Female', '1994-03-14', '0917-000-0001', 'Roman Catholic', 'Teacher'],
+            'PT-260002' => ['Male', '1971-08-02', '0917-000-0002', 'Christian', 'Civil Engineer'],
+            'PT-260003' => ['Female', '1958-11-23', '0917-000-0003', 'Roman Catholic', 'Retired'],
+            'PT-260004' => ['Male', '1989-05-30', '0917-000-0004', 'Iglesia ni Cristo', 'Driver'],
+            'PT-260005' => ['Female', '2001-01-09', '0917-000-0005', 'Roman Catholic', 'Student'],
+            'PT-260006' => ['Male', '1966-09-17', '0917-000-0006', 'Islam', 'Farmer'],
+            'PT-260101' => ['Female', '1979-04-21', '0917-000-0101', 'Roman Catholic', 'Vendor'],
+            'PT-260102' => ['Male', '1998-12-05', '0917-000-0102', 'Christian', 'Call Center Agent'],
+            'PT-260103' => ['Female', '1962-07-11', '0917-000-0103', 'Roman Catholic', 'Housekeeper'],
+            'PT-260104' => ['Male', '1985-02-27', '0917-000-0104', 'Roman Catholic', 'Mechanic'],
+            'PT-260105' => ['Female', '1990-10-03', '0917-000-0105', 'Christian', 'Nurse'],
+            'PT-260106' => ['Male', '1955-06-19', '0917-000-0106', 'Roman Catholic', 'Retired'],
+        ];
+        foreach ($patients as $number => [$sex, $birthDate, $phone, $religion, $occupation]) {
+            DB::table('patients')->where('patient_number', $number)->whereNull('birth_date')->update([
+                'sex' => $sex, 'birth_date' => $birthDate, 'phone' => $phone, 'religion' => $religion, 'occupation' => $occupation,
+            ]);
+        }
+
+        $admissions = [
+            'ADM-260001' => ['DEMO-PHYS-02', 'Stable', '54.50', null, 'SERVICE', false],
+            'ADM-260002' => ['DEMO-PHYS-02', 'Stable', '78.00', null, 'PAY', false],
+            'ADM-260003' => ['DEMO-PHYS-01', 'Guarded', '61.20', 'Senior Citizen', 'SERVICE', true],
+            'ADM-260004' => ['DEMO-PHYS-03', 'Guarded', '82.40', null, 'PAY', false],
+            'ADM-260005' => ['DEMO-PHYS-01', 'Surgery Pending', '50.00', null, 'SERVICE', false],
+            'ADM-260006' => ['DEMO-PHYS-03', 'Surgery Pending', null, 'Senior Citizen', 'PAY', false],
+        ];
+        foreach ($admissions as $number => [$doctorCode, $condition, $weight, $category, $classification, $waiver]) {
+            DB::table('admissions')->where('admission_number', $number)->whereNull('patient_classification')->update([
+                'admitting_doctor_id' => DB::table('physicians')->where('code', $doctorCode)->value('id'),
+                'patient_condition' => $condition,
+                'weight_kg' => $weight,
+                'patient_category' => $category,
+                'patient_classification' => $classification,
+                'waiver_flag' => $waiver,
+            ]);
+        }
+
+        // Remarks written on the admission request, opened from "Remarks" in the patient banner.
+        $remarks = [
+            'AR-SEED-02' => 'Diabetic diet. The patient brought a personal glucometer.',
+            'AR-SEED-05' => 'For appendectomy once cleared by anesthesia.',
+        ];
+        foreach ($remarks as $number => $text) {
+            DB::table('admission_requests')->where('request_number', $number)->whereNull('remarks')->update(['remarks' => $text]);
+        }
+    }
+
+    private function nursingAdvice(string $admissionNumber, string $employeeId, string $physicianCode, string $advice): void
+    {
+        $admission = DB::table('admissions')->where('admission_number', $admissionNumber)->first(['id', 'admitted_at']);
+        $staff = DB::table('users')->where('employee_id', $employeeId)->value('id');
+        $physician = DB::table('physicians')->where('code', $physicianCode)->value('id');
+        if ($admission === null || $staff === null || $physician === null) {
+            return;
+        }
+
+        // Same fields and fingerprint as a nursing advice saved from the Patient List.
+        $details = ['physician_id' => (int) $physician, 'advice' => $advice];
+        DB::table('nursing_advices')->insertOrIgnore($details + [
+            'admission_id' => $admission->id,
+            'request_key' => 'seed-'.strtolower($admissionNumber),
+            'request_fingerprint' => hash('sha256', json_encode($details, JSON_THROW_ON_ERROR)),
+            'created_by' => $staff,
+            'created_at' => Carbon::parse($admission->admitted_at)->addMinutes(40),
+        ]);
     }
 
     private function admittedRequest(

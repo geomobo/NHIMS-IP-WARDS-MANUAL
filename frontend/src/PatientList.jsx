@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, ScanLine, Search,
-  UserCog, UserRound, UsersRound,
+  ArrowDown, ArrowUp, ArrowUpDown, CircleCheck, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, ScanLine,
+  Search, UserCog, UserRound, UsersRound,
 } from 'lucide-react'
 import {
   ConfirmDialog, DISCHARGED, IN_CARE, LoadError, Loading, MARKED_FOR_DISCHARGE, NOT_AVAILABLE, READY, TableFooter, downloadCsv,
-  formatDateTime, printSheet, useResource, useStoredList, visitLabel, wardBed,
+  formatAmount, formatDateTime, printSheet, useResource, useStoredList, visitLabel, wardBed,
 } from './ui.jsx'
 import {
-  AdviceDischargeDialog, MarkForDischargeDialog, OrdersListDialog, ReceivePatientDialog, ServiceOrdersDialog, printFaceSheet,
-  printWristBand, statusText,
+  AdviceDischargeDialog, MarkForDischargeDialog, NursingAdviceDialog, OrdersListDialog, ReceivePatientDialog, ServiceOrdersDialog,
+  printFaceSheet, printWristBand, statusText,
 } from './PatientDialogs.jsx'
 
 const statusOptions = [
@@ -35,14 +35,15 @@ function criteriaRow(field, value = '') {
   return { id: lastRowId, field, value }
 }
 
-function defaultCriteria({ status = IN_CARE, ward = '' } = {}) {
+/** The default Patient List criteria: Under IP Care, Active, and every Service Center. */
+export function defaultCriteria({ status = IN_CARE, ward = '' } = {}) {
   return [criteriaRow('status', status), criteriaRow('active', status === DISCHARGED ? 'inactive' : 'active'), criteriaRow('ward', ward)]
 }
 
 /** Patient List state kept by the app, so the criteria survive a visit to the order entry screen. */
 export function patientListState(options) {
   const rows = defaultCriteria(options)
-  return { rows, applied: rows, showCriteria: Boolean(options), sort: '', quick: '' }
+  return { rows, applied: rows, showCriteria: true, sort: '', quick: '' }
 }
 
 function criteriaQuery(rows) {
@@ -97,13 +98,18 @@ function CriteriaRow({ row, fields, wards, last, canRemove, canAdd, onField, onV
   </div>
 }
 
-function SearchCriteria({ state, wards, savedSearches, onSavedSearches, onRows, onSearch, onClear, onNotice }) {
+/**
+ * Search Criteria panel of the Patient List. fields limits the search fields offered;
+ * the Saved Searches controls appear only when savedSearches is given.
+ */
+export function SearchCriteria({
+  rows, fields = Object.keys(criteriaFields), wards, savedSearches, onSavedSearches, onRows, onSearch, onClear, onNotice,
+}) {
   const [selected, setSelected] = useState('')
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const { rows } = state
-  const unused = Object.keys(criteriaFields).filter((field) => !rows.some((row) => row.field === field))
+  const unused = fields.filter((field) => !rows.some((row) => row.field === field))
 
   function changeField(id, field) {
     onRows(rows.map((row) => row.id === id ? { ...row, field, value: '' } : row))
@@ -113,7 +119,7 @@ function SearchCriteria({ state, wards, savedSearches, onSavedSearches, onRows, 
     const saved = savedSearches.find((entry) => entry.name === selected)
     if (!saved) return
     const wardIds = new Set(wards.map(({ id }) => String(id)))
-    const loaded = saved.rows.filter(({ field }) => criteriaFields[field])
+    const loaded = saved.rows.filter(({ field }) => fields.includes(field))
       .map(({ field, value }) => criteriaRow(field, field === 'ward' && !wardIds.has(value) ? '' : String(value ?? '')))
     onSearch(loaded.length ? loaded : defaultCriteria())
   }
@@ -139,9 +145,10 @@ function SearchCriteria({ state, wards, savedSearches, onSavedSearches, onRows, 
     <div className="criteria-layout">
       <form className="criteria-form" onSubmit={(event) => { event.preventDefault(); onSearch() }}>
         <div className="criteria-rows">
+          {/* As in NHIMS, every row but the last has − and the last row has +. */}
           {rows.map((row, index) => <CriteriaRow key={row.id} row={row} wards={wards}
-            fields={Object.keys(criteriaFields).filter((field) => field === row.field || !rows.some((other) => other.field === field))}
-            last={index === rows.length - 1} canRemove={rows.length > 1} canAdd={unused.length > 0}
+            fields={fields.filter((field) => field === row.field || !rows.some((other) => other.field === field))}
+            last={index === rows.length - 1} canRemove={index < rows.length - 1} canAdd={unused.length > 0}
             onField={(field) => changeField(row.id, field)} onValue={(value) => onRows(withValue(rows, row.id, value))}
             onRemove={() => onRows(rows.filter((other) => other.id !== row.id))}
             onAdd={() => onRows([...rows, criteriaRow(unused[0])])} />)}
@@ -151,24 +158,26 @@ function SearchCriteria({ state, wards, savedSearches, onSavedSearches, onRows, 
           <button className="btn btn-secondary" type="button" onClick={onClear}>Clear</button>
         </div>
       </form>
-      <div className="saved-searches">
-        <label>Saved Searches
-          <select className="field-control" value={selected} onChange={(event) => setSelected(event.target.value)}>
-            <option value="">-- Select --</option>
-            {savedSearches.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
-          </select>
-        </label>
-        <button className="btn btn-secondary" type="button" disabled={!selected} onClick={load}>Go</button>
-        <button className="btn btn-secondary" type="button" disabled={!selected} onClick={() => setConfirmDelete(true)}>Delete</button>
-      </div>
-      <form className="save-search" onSubmit={save}>
-        <label>Save Search as
-          <input className="field-control" value={name} maxLength={60} aria-invalid={Boolean(nameError)}
-            onChange={(event) => { setName(event.target.value); setNameError('') }} />
-        </label>
-        <button className="btn btn-secondary" type="submit">Save</button>
-        {nameError && <span className="field-error" role="alert">{nameError}</span>}
-      </form>
+      {savedSearches && <>
+        <div className="saved-searches">
+          <label>Saved Searches
+            <select className="field-control" value={selected} onChange={(event) => setSelected(event.target.value)}>
+              <option value="">-- Select --</option>
+              {savedSearches.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-secondary" type="button" disabled={!selected} onClick={load}>Go</button>
+          <button className="btn btn-secondary" type="button" disabled={!selected} onClick={() => setConfirmDelete(true)}>Delete</button>
+        </div>
+        <form className="save-search" onSubmit={save}>
+          <label>Save Search as
+            <input className="field-control" value={name} maxLength={60} aria-invalid={Boolean(nameError)}
+              onChange={(event) => { setName(event.target.value); setNameError('') }} />
+          </label>
+          <button className="btn btn-secondary" type="submit">Save</button>
+          {nameError && <span className="field-error" role="alert">{nameError}</span>}
+        </form>
+      </>}
     </div>
     {confirmDelete && <ConfirmDialog title="Delete Saved Search" message={`Delete the saved search “${selected}”?`}
       confirmLabel="Delete" busyLabel="Deleting…" cancelLabel="Cancel" onClose={() => setConfirmDelete(false)}
@@ -318,11 +327,12 @@ function criteriaSummary(rows, wards) {
   }).join(' · ') || 'All active admissions'
 }
 
-const exportColumns = ['Patient Name', 'Patient No', 'Admission No', 'Visit No', 'Status', 'Ward / Bed', 'Consultant', 'Reason For Admission',
-  'Admission Date', 'Admission Type']
+const exportColumns = ['Patient Name', 'Patient No', 'Admission No', 'Visit No', 'Status', 'Ward / Bed', 'Sponsor', 'Consultant',
+  'Reason For Admission', 'Admission Date', 'Admission Type', 'Bal. Amt']
 const exportRow = (admission) => [
   admission.patient_name, admission.patient_number, admission.admission_number, visitLabel(admission.visit_number), statusText(admission),
-  wardBed(admission), admission.consultant, admission.reason_for_admission, formatDateTime(admission.admitted_at), admission.admission_type,
+  wardBed(admission), admission.sponsor, admission.consultant, admission.reason_for_admission, formatDateTime(admission.admitted_at),
+  admission.admission_type, formatAmount(admission.balance_amount),
 ]
 
 function PatientRow({ admission, open, print, onOpenOrders }) {
@@ -331,22 +341,27 @@ function PatientRow({ admission, open, print, onOpenOrders }) {
     <td className="photo-cell"><span className="patient-photo" aria-hidden="true"><UserRound /></span></td>
     <td className="details-cell">
       <strong className="details-name">{name}</strong>
-      <span className="details-line"><b>{admission.patient_number}</b>{admission.consultant ? ` | ${admission.consultant}` : ''} | {statusText(admission)}</span>
+      <span className="details-line"><b>{admission.patient_number}</b>{admission.consultant ? ` | ${admission.consultant}` : ''} | {statusText(admission)}
+        {admission.patient_classification ? ` | ${admission.patient_classification}` : ''}
+        {admission.discharge_status === 'advised' && admission.status === IN_CARE ? ' | Advice Discharge' : ''}</span>
       <span className="details-admission">{admission.admission_number}</span>
       <span className="details-location">{wardBed(admission)}</span>
-      {admission.discharge_status === 'advised' && admission.status === IN_CARE && <span className="details-tag">Advised to Discharge</span>}
       <span className="details-icons">
         <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, open, print)} />
         <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, open, onOpenOrders)} />
       </span>
     </td>
+    <td>{admission.sponsor ?? '—'}</td>
     <td>{admission.consultant ?? '—'}</td>
     <td className="reason-cell">{admission.reason_for_admission ?? '—'}</td>
     <td className="admission-cell"><span>{formatDateTime(admission.admitted_at)}</span><span className="admission-type">{admission.admission_type ?? '—'}</span></td>
+    <td className="amount-cell">{formatAmount(admission.balance_amount)}</td>
     <td className="icon-cell"><button type="button" className="column-icon" title="LAB" aria-label={`Laboratory orders for ${name}`}
       onClick={() => open('lab', admission)}><Microscope aria-hidden="true" /></button></td>
     <td className="icon-cell"><button type="button" className="column-icon" title="RAD" aria-label={`Radiology orders for ${name}`}
       onClick={() => open('rad', admission)}><ScanLine aria-hidden="true" /></button></td>
+    <td className="icon-cell"><button type="button" className="column-icon" title="Nursing Advice" aria-label={`Nursing advice for ${name}`}
+      onClick={() => open('nursing', admission)}><CircleCheck aria-hidden="true" /></button></td>
   </tr>
 }
 
@@ -404,7 +419,7 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
 
   return <>
     <h1 className="visually-hidden">Patient List</h1>
-    {state.showCriteria && <SearchCriteria state={state} wards={session.wards} savedSearches={savedSearches}
+    {state.showCriteria && <SearchCriteria rows={state.rows} wards={session.wards} savedSearches={savedSearches}
       onSavedSearches={setSavedSearches} onNotice={onNotice} onSearch={search} onClear={clear}
       onRows={(rows) => onState((current) => ({ ...current, rows }))} />}
     <section className="list-panel" aria-labelledby="admitted-patients-title">
@@ -440,11 +455,14 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
                   Patient Details <SortIcon aria-hidden="true" />
                 </button>
               </th>
+              <th scope="col">Sponsor</th>
               <th scope="col">Consultant</th>
               <th scope="col">Reason For Admission</th>
               <th scope="col">Admission</th>
+              <th scope="col">Bal. Amt</th>
               <th scope="col">LAB</th>
               <th scope="col">RAD</th>
+              <th scope="col">Nursing Advice</th>
             </tr></thead>
             <tbody>{visible.map((admission) => <PatientRow key={admission.id} admission={admission} open={open} print={print}
               onOpenOrders={onOpenOrders} />)}</tbody>
@@ -459,5 +477,6 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
     {dialog?.kind === 'orders' && <OrdersListDialog admission={dialog.admission} onClose={() => setDialog(null)} />}
     {(dialog?.kind === 'lab' || dialog?.kind === 'rad') && <ServiceOrdersDialog admission={dialog.admission}
       department={dialog.kind === 'lab' ? 'Laboratory' : 'Radiology'} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'nursing' && <NursingAdviceDialog admission={dialog.admission} onClose={() => setDialog(null)} />}
   </>
 }
