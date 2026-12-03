@@ -3,7 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Admission;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\ClinicalTime;
+use App\Support\Search;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,28 +12,78 @@ use Illuminate\Validation\Rule;
 
 class AdmissionController
 {
+    /** Search Criteria fields that match part of a value, and the column each one searches. */
+    private const CRITERIA = [
+        'name' => 'patients.name',
+        'patient_number' => 'patients.patient_number',
+        'admission_number' => 'admissions.admission_number',
+        'bed' => 'admissions.bed',
+        'consultant' => 'consultant.name',
+    ];
+
     public function index(Request $request, int $ward): JsonResponse
     {
         $request->user()->authorizeWard($ward);
-        $filters = $request->validate([
-            'status' => ['nullable', Rule::in([Admission::READY, Admission::UNDER_CARE])],
-            'search' => ['nullable', 'string', 'max:100'],
-        ]);
 
-        $admissions = Admission::details()->where('admissions.ward_id', $ward);
+        return $this->list($request, [$ward]);
+    }
 
-        if (! empty($filters['status'])) {
-            $admissions->where('admissions.status', $filters['status']);
+    /**
+     * Patient List for one Service Center (ward), or for every ward assigned to the staff member.
+     */
+    public function search(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $ward = $request->validate(['ward' => ['nullable', 'integer', 'min:1']])['ward'] ?? null;
+
+        if ($ward !== null) {
+            $user->authorizeWard((int) $ward);
         }
 
-        if (isset($filters['search']) && $filters['search'] !== '') {
-            $search = '%'.strtr(mb_strtolower($filters['search']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
-            $admissions->where(function (Builder $query) use ($search): void {
-                $query->whereRaw("LOWER(patients.name) LIKE ? ESCAPE '!'", [$search])
-                    ->orWhereRaw("LOWER(patients.patient_number) LIKE ? ESCAPE '!'", [$search])
-                    ->orWhereRaw("LOWER(admissions.admission_number) LIKE ? ESCAPE '!'", [$search])
-                    ->orWhereRaw("LOWER(admissions.bed) LIKE ? ESCAPE '!'", [$search]);
-            });
+        return $this->list($request, $ward !== null ? [(int) $ward] : $user->wards()->pluck('wards.id')->all());
+    }
+
+    /**
+     * @param  list<int>  $wards
+     */
+    private function list(Request $request, array $wards): JsonResponse
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::in([
+                Admission::READY, Admission::UNDER_CARE, Admission::MARKED_FOR_DISCHARGE, Admission::DISCHARGED,
+            ])],
+            'active' => ['nullable', Rule::in(['active', 'inactive'])],
+            'search' => ['nullable', 'string', 'max:100'],
+            ...array_map(fn () => ['nullable', 'string', 'max:100'], self::CRITERIA),
+        ]);
+        $status = $filters['status'] ?? null;
+        $active = $filters['active'] ?? null;
+
+        $admissions = Admission::details()->whereIn('admissions.ward_id', $wards);
+
+        if ($status === Admission::MARKED_FOR_DISCHARGE) {
+            $admissions->where('admissions.status', Admission::UNDER_CARE)->whereNotNull('discharge.marked_at');
+        } elseif ($status !== null) {
+            $admissions->where('admissions.status', $status);
+        }
+
+        // Active admissions still hold a bed and inactive ones are discharged. Without either filter, list the active ones.
+        if ($active === 'inactive') {
+            $admissions->where('admissions.status', Admission::DISCHARGED);
+        } elseif ($active === 'active' || $status === null) {
+            $admissions->whereIn('admissions.status', Admission::ACTIVE);
+        }
+
+        Search::apply($admissions, $filters['search'] ?? null, [
+            'patients.name', 'patients.patient_number', 'admissions.admission_number', 'admissions.bed',
+        ]);
+        foreach (self::CRITERIA as $field => $column) {
+            Search::apply($admissions, $filters[$field] ?? null, [$column]);
+        }
+
+        if ($status === Admission::DISCHARGED || $active === 'inactive') {
+            // Discharges accumulate without bound: list the most recent, and let search reach older records.
+            $admissions->orderByDesc('discharge.discharge_date')->limit(200);
         }
 
         return response()->json([
@@ -45,11 +96,22 @@ class AdmissionController
     {
         $user = $request->user();
 
-        $received = DB::transaction(function () use ($user, $admission) {
+        $received = DB::transaction(function () use ($request, $user, $admission) {
             $record = Admission::query()->lockForUpdate()->findOrFail($admission);
             $user->authorizeWard($record->ward_id);
 
             abort_unless($record->status === Admission::READY, 409, 'This admission has already been received.');
+            $details = $request->validate([
+                'payment_type' => ['sometimes', 'required', 'string', Rule::in([Admission::DEFAULT_PAYMENT_TYPE])],
+                'received_date' => ['sometimes', 'required', ClinicalTime::INPUT_RULE],
+                'billing_type' => ['sometimes', 'required', 'string', Rule::in([Admission::DEFAULT_BILLING_TYPE])],
+            ]);
+            $recordedAt = now();
+            $receivedDate = $recordedAt;
+            if (isset($details['received_date'])) {
+                $receivedDate = ClinicalTime::fromInput($details['received_date']);
+                ClinicalTime::ensureBetween('received_date', $receivedDate, $record->admitted_at, 'received date', 'admission date');
+            }
 
             $record->status = Admission::UNDER_CARE;
             $record->save();
@@ -58,7 +120,10 @@ class AdmissionController
                 'admission_id' => $record->id,
                 'event' => 'received',
                 'staff_id' => $user->id,
-                'occurred_at' => now(),
+                'occurred_at' => $recordedAt,
+                'payment_type' => $details['payment_type'] ?? Admission::DEFAULT_PAYMENT_TYPE,
+                'received_date' => $receivedDate,
+                'billing_type' => $details['billing_type'] ?? Admission::DEFAULT_BILLING_TYPE,
             ]);
 
             return Admission::details()->findOrFail($record->id)->payload();

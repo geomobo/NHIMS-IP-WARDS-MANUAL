@@ -32,6 +32,7 @@ class DatabaseSeeder extends Seeder
 
             $this->catalog();
             $this->call(DischargeReferenceSeeder::class);
+            $this->call(InpatientModuleSeeder::class);
         });
     }
 

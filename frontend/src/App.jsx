@@ -1,55 +1,73 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ArrowLeft, ArrowRight, BedDouble, Building2, ChevronDown, ChevronRight,
-  ClipboardList, ClipboardPenLine, DoorOpen, FlaskConical, HeartPulse, Layers3, LogOut, Package,
-  Pill, Search, ShieldCheck, UserCheck, UsersRound, X,
+  Accessibility, ArrowLeftRight, BedSingle, Building2, ChevronDown, CircleUserRound, CirclePlus, FilePen, HeartPulse, History, House,
+  LayoutDashboard, Link2, ListTodo, Lock, LogOut, MonitorCheck, Settings, TriangleAlert, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { api } from './api'
-import Discharge from './Discharge.jsx'
-import OrderDialog from './OrderDialog.jsx'
+import { AdmissionPage, AdmissionRequestPage } from './AdmissionRequests.jsx'
+import ClinicalOrders from './ClinicalOrders.jsx'
+import { DischargePage, DischargedPatientsPage } from './DischargeModules.jsx'
+import PatientList, { patientListState } from './PatientList.jsx'
+import { TransferPage } from './Transfers.jsx'
+import { ConfirmDialog, IN_CARE, MARKED_FOR_DISCHARGE, NOT_AVAILABLE, READY, useResource } from './ui.jsx'
 
-const READY = 'ready_for_admission'
-const IN_CARE = 'under_ip_care'
-const statuses = { [READY]: 'Ready for Admission', [IN_CARE]: 'Under IP Care' }
-const workbenchViews = {
-  patients: { title: 'Admitted Patients', label: 'Patient List', icon: UsersRound },
-  clinical: { title: 'Clinical Orders', label: 'Clinical Orders', icon: ClipboardList, description: 'Select a patient under IP care to open their orders.' },
-  discharges: { title: 'Discharge', label: 'Discharge', icon: ClipboardPenLine, description: 'Select a patient under IP care to record or review discharge.' },
+/** Inpatient tiles, in the order of the NHIMS Inpatient screen. Nursing WorkBench opens a menu instead of a page. */
+const modules = {
+  'admission-request': { label: 'Admission Request', icon: FilePen, view: AdmissionRequestPage },
+  admission: { label: 'Admission', icon: Accessibility, view: AdmissionPage },
+  'final-discharge': { label: 'Discharge', icon: UsersRound, view: DischargePage },
+  transfer: { label: 'Transfer', icon: ArrowLeftRight, view: TransferPage },
+  workbench: { label: 'Nursing WorkBench', icon: MonitorCheck },
+  'discharged-patients': { label: 'Discharged Patients', icon: History, view: DischargedPatientsPage },
 }
-const orderTypes = {
-  diagnostic: { label: 'Diagnostic Test', item: 'Diagnostic service', icon: FlaskConical },
-  drug: { label: 'Pharmacy', item: 'Medication', icon: Pill },
-  supply: { label: 'Medical Supplies', item: 'Medical supply', icon: Package },
-}
-const shortDate = new Intl.DateTimeFormat('en-PH', {
-  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila',
-})
-const dateTime = new Intl.DateTimeFormat('en-PH', {
-  month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila',
-})
-
-function formatDate(value, formatter = shortDate) {
-  return value && Number.isFinite(new Date(value).getTime()) ? formatter.format(new Date(value)) : '—'
-}
-
-function initials(name) {
-  return name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '—'
+const workbenchLinks = [['patients', 'Patient List'], ['wards', 'Ward List']]
+const headerLinks = [['Tasks', ListTodo], ['Alerts', TriangleAlert], ['Quick Links', Link2], ['Settings', Settings], ['Dashboard', LayoutDashboard]]
+const inpatientMenu = ['Inpatient', 'Reports', 'Mis', 'Masters', 'Transactions']
+const inpatientCrumb = ['Inpatient', 'inpatient']
+/** Breadcrumbs after Home: [label, page] pairs; the last one is the current page. */
+const trails = {
+  home: [],
+  inpatient: [['Inpatient']],
+  patients: [inpatientCrumb, ['Nursing WorkBench'], ['Patient List']],
+  wards: [inpatientCrumb, ['Nursing WorkBench'], ['Ward List']],
+  orders: [inpatientCrumb, ['Nursing WorkBench'], ['Patient List', 'patients'], ['Computerized Physician Order Entry']],
 }
 
-function Status({ status }) {
-  return <span className={`status-pill ${status === READY ? 'is-ready' : 'is-care'}`}>
-    {statuses[status] ?? status}
-  </span>
+function trailFor(page) {
+  return trails[page] ?? [inpatientCrumb, [modules[page]?.label ?? 'Inpatient']]
 }
 
-function Brand() {
-  return <div className="brand">
-    <span className="brand-mark"><HeartPulse size={23} aria-hidden="true" /></span>
-    <span><strong className="brand-name">IP/Wards</strong><span className="brand-sub">Inpatient Care</span></span>
-  </div>
+/** A popup that closes on Escape, on a press outside it, or when focus leaves it. Escape returns focus to its button. */
+function usePopup() {
+  const [open, setOpen] = useState(false)
+  const container = useRef(null)
+  const trigger = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    const outside = (event) => {
+      if (!container.current?.contains(event.target)) setOpen(false)
+    }
+    const escape = (event) => {
+      if (event.key !== 'Escape') return
+      if (container.current?.contains(document.activeElement)) trigger.current?.focus()
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  const onBlur = (event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }
+  return { open, setOpen, container, trigger, onBlur }
 }
 
-function Login({ onLogin, serviceError, onRetry }) {
+function Login({ onLogin, serviceError, onRetry, message }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -59,319 +77,246 @@ function Login({ onLogin, serviceError, onRetry }) {
     setBusy(true)
     setError('')
     try {
-      onLogin(await api('/login', { method: 'POST', body: {
-        employee_id: form.get('employee_id').trim(), password: form.get('password'),
-      } }))
+      onLogin(await api('/login', { method: 'POST', body: { employee_id: form.get('employee_id').trim(), password: form.get('password') } }))
     } catch (failure) {
-      setError(failure.status === 419 ? 'Your session expired. Refresh the page and sign in again.' : failure.message)
+      setError(failure.status === 419 ? 'Your session expired. Refresh the page and log in again.' : failure.message)
     } finally {
       setBusy(false)
     }
   }
 
-  return <main className="login-shell">
-    <div className="login-aside">
-      <Brand />
-      <div className="login-intro">
-        <Activity size={38} aria-hidden="true" />
-        <p>Nursing Workbench</p>
-        <span>Receive patients and manage clinical orders for your assigned ward.</span>
+  const alert = serviceError || error
+  return <main className="login-page">
+    <section className="login-panel" aria-labelledby="login-title">
+      <div className="login-brand">
+        <span className="login-mark" aria-hidden="true"><HeartPulse /></span>
+        <h1 id="login-title">IP/Wards</h1>
+        <p>Inpatient and Ward Management</p>
       </div>
-    </div>
-    <div className="login-main">
-      <div className="login-card">
-        <h1>Sign in</h1>
-        <p className="page-description">Enter your employee credentials to open the workbench.</p>
-        <form onSubmit={submit}>
-          <label className="form-field">Employee ID
-            <input className="field-control" name="employee_id" autoComplete="username" maxLength={36} required />
-          </label>
-          <label className="form-field">Password
-            <input className="field-control" name="password" type="password" autoComplete="current-password" maxLength={128} required />
-          </label>
-          {(serviceError || error) && <div className="alert" role="alert">{serviceError || error}</div>}
-          {serviceError
-            ? <button type="button" className="btn btn-primary" onClick={onRetry}>Retry connection</button>
-            : <button className="btn btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} /></button>}
-        </form>
-        <div className="login-footer"><ShieldCheck size={17} aria-hidden="true" /> Staff access only</div>
-      </div>
-    </div>
+      <form className="login-form" onSubmit={submit}>
+        <label className="login-field">
+          <CircleUserRound aria-hidden="true" />
+          <span className="visually-hidden">Username (Employee ID)</span>
+          <input name="employee_id" placeholder="Username (Employee ID)" autoComplete="username" maxLength={36} required autoFocus />
+        </label>
+        <label className="login-field">
+          <Lock aria-hidden="true" />
+          <span className="visually-hidden">Password</span>
+          <input name="password" type="password" placeholder="Password" autoComplete="current-password" maxLength={128} required />
+        </label>
+        {alert ? <div className="alert" role="alert">{alert}</div> : message && <div className="alert is-info" role="status">{message}</div>}
+        {serviceError
+          ? <button type="button" className="login-button" onClick={onRetry}>Retry connection</button>
+          : <button className="login-button" disabled={busy}>{busy ? 'Logging in…' : 'Login'}</button>}
+      </form>
+    </section>
   </main>
 }
 
-function Shell({ session, ward, section, onWard, onPage, onLogout, children }) {
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <Brand />
-      <p className="workspace-label">Nursing Workbench</p>
-      <nav className="nav-list" aria-label="Nursing Workbench">
-        {Object.entries(workbenchViews).map(([key, { label, icon: Icon }]) =>
-          <button type="button" key={key} className={`nav-link ${section === key ? 'is-active' : ''}`}
-            aria-current={section === key ? 'page' : undefined} onClick={() => onPage(key)}>
-            <Icon size={18} aria-hidden="true" /> {label}
+function Header({ page, onHome }) {
+  return <header className="app-header">
+    <button type="button" className="app-brand" onClick={onHome}>
+      <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> IP/Wards
+    </button>
+    <nav className="app-nav" aria-label="Main">
+      <button type="button" className="app-nav-link" aria-current={page === 'home' ? 'page' : undefined} onClick={onHome}>
+        <House aria-hidden="true" /> <span>Home</span>
+      </button>
+      {headerLinks.map(([label, Icon]) => <button key={label} type="button" className="app-nav-link" aria-disabled="true" title={NOT_AVAILABLE}>
+        <Icon aria-hidden="true" /> <span>{label}</span>
+      </button>)}
+    </nav>
+  </header>
+}
+
+function Breadcrumbs({ page, onPage }) {
+  const trail = trailFor(page)
+  return <nav className="breadcrumbs" aria-label="Breadcrumb">
+    <ol>
+      <li>{trail.length
+        ? <button type="button" onClick={() => onPage('home')}><House aria-hidden="true" /> Home</button>
+        : <span aria-current="page"><House aria-hidden="true" /> Home</span>}</li>
+      {trail.map(([label, target], index) => <li key={label}>
+        {index === trail.length - 1 ? <span aria-current="page">{label}</span>
+          : target ? <button type="button" onClick={() => onPage(target)}>{label}</button> : <span>{label}</span>}
+      </li>)}
+    </ol>
+  </nav>
+}
+
+function UserMenu({ session, onLogout }) {
+  const popup = usePopup()
+  return <div className="user-menu" ref={popup.container} onBlur={popup.onBlur}>
+    <button ref={popup.trigger} type="button" className="user-menu-button" aria-expanded={popup.open} aria-controls="user-menu-panel"
+      onClick={() => popup.setOpen(!popup.open)}>
+      <UserRound aria-hidden="true" /> <span>{session.user.name}</span> <ChevronDown aria-hidden="true" />
+    </button>
+    <div id="user-menu-panel" className="user-menu-panel" tabIndex={-1} hidden={!popup.open}>
+      <p className="user-menu-name"><strong>{session.user.name}</strong><span>{session.user.employee_id}</span></p>
+      <p className="user-menu-wards">{session.wards.length ? session.wards.map(({ name }) => name).join(', ') : 'No ward assignment'}</p>
+      <button type="button" onClick={() => { popup.setOpen(false); onLogout() }}><LogOut aria-hidden="true" /> Logout</button>
+    </div>
+  </div>
+}
+
+/** The Home and Links tabs on the right edge of NHIMS screens. Links opens shortcuts to the Inpatient lists and modules. */
+function SideTabs({ onPage }) {
+  const popup = usePopup()
+  const go = (target) => {
+    popup.setOpen(false)
+    onPage(target)
+  }
+  return <nav className="side-tabs" aria-label="Shortcuts" ref={popup.container} onBlur={popup.onBlur}>
+    <button type="button" className="side-tab" onClick={() => go('inpatient')}>Home</button>
+    <button ref={popup.trigger} type="button" className="side-tab" aria-expanded={popup.open} aria-controls="side-links"
+      onClick={() => popup.setOpen(!popup.open)}>Links</button>
+    <div id="side-links" className="side-links" tabIndex={-1} hidden={!popup.open}>
+      <p>Nursing WorkBench</p>
+      {workbenchLinks.map(([key, label]) => <button key={key} type="button" onClick={() => go(key)}>{label}</button>)}
+      <p>Inpatient</p>
+      {Object.entries(modules).filter(([, { view }]) => view).map(([key, { label }]) =>
+        <button key={key} type="button" onClick={() => go(key)}>{label}</button>)}
+    </div>
+  </nav>
+}
+
+function HomePage({ session, onOpen }) {
+  return <div className="home-page">
+    <h1 className="home-title">Welcome, {session.user.name}</h1>
+    <p className="home-description">{session.wards.length
+      ? `Assigned wards: ${session.wards.map(({ name }) => name).join(', ')}.` : 'You have no ward assignment yet.'}</p>
+    <ul className="home-modules" aria-label="Modules">
+      <li><button type="button" className="home-module" onClick={onOpen}>
+        <span className="home-module-icon" aria-hidden="true"><BedSingle /></span>
+        <span className="home-module-label">Inpatient</span>
+      </button></li>
+    </ul>
+  </div>
+}
+
+function TileFace({ label, icon: Icon, children }) {
+  return <>
+    <span className="module-tile-title">{label}{children}</span>
+    <span className="module-tile-body"><span className="module-tile-icon" aria-hidden="true"><Icon /></span></span>
+  </>
+}
+
+/** Nursing WorkBench tile: pointing at it or selecting it shows Patient List and Ward List. */
+function WorkbenchTile({ module, onPage }) {
+  const popup = usePopup()
+  const hovering = useRef(false)
+  const pointer = (open) => (event) => {
+    if (event.pointerType !== 'mouse') return
+    hovering.current = open
+    popup.setOpen(open)
+  }
+
+  return <div className="module-tile-menu" ref={popup.container} onPointerEnter={pointer(true)} onPointerLeave={pointer(false)}
+    onBlur={popup.onBlur}>
+    <button ref={popup.trigger} type="button" className="module-tile" aria-expanded={popup.open} aria-controls="workbench-menu"
+      onClick={() => popup.setOpen(hovering.current || !popup.open)}>
+      <TileFace {...module}><ChevronDown className="module-tile-chevron" aria-hidden="true" /></TileFace>
+    </button>
+    <div id="workbench-menu" className="workbench-menu" hidden={!popup.open}>
+      {workbenchLinks.map(([key, label]) => <button key={key} type="button" onClick={() => onPage(key)}>{label}</button>)}
+    </div>
+  </div>
+}
+
+function InpatientPage({ onPage }) {
+  return <div className="inpatient-page">
+    <header className="module-banner">
+      <span className="module-banner-icon" aria-hidden="true"><BedSingle /></span>
+      <div><h1>Inpatient</h1><p>Record administrative and clinical activities</p></div>
+    </header>
+    <div className="inpatient-layout">
+      <nav className="inpatient-menu" aria-label="Inpatient menu">
+        {inpatientMenu.map((label) => label === 'Inpatient'
+          ? <span key={label} className="inpatient-menu-item" aria-current="page"><CirclePlus aria-hidden="true" /> {label}</span>
+          : <button key={label} type="button" className="inpatient-menu-item" aria-disabled="true" title={NOT_AVAILABLE}>
+            <CirclePlus aria-hidden="true" /> {label}
           </button>)}
       </nav>
-      <div className="sidebar-bottom">
-        <div className="staff-card">
-          <span className="staff-avatar">{initials(session.user.name)}</span>
-          <span><strong>{session.user.name}</strong><small>{session.user.employee_id}</small></span>
-        </div>
-        <button type="button" className="nav-link sign-out" onClick={onLogout}>
-          <LogOut size={17} aria-hidden="true" /> Sign out
-        </button>
-      </div>
-    </aside>
-    <div className="main-shell">
-      <header className="topbar">
-        <div className="breadcrumbs"><Layers3 size={17} aria-hidden="true" /><span>Inpatient</span>
-          <ChevronRight size={14} aria-hidden="true" /><strong>{workbenchViews[section].label}</strong>
-        </div>
-        {session.wards.length > 0 && <label className="ward-select">
-          <Building2 size={17} aria-hidden="true" />
-          <select aria-label="Active ward" value={ward?.id ?? ''} onChange={(event) => onWard(event.target.value)}>
-            {session.wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select>
-          <ChevronDown size={14} aria-hidden="true" />
-        </label>}
-      </header>
-      <main className="page-content">{children}</main>
+      <ul className="module-tiles" aria-label="Inpatient modules">
+        {Object.entries(modules).map(([key, module]) => <li key={key}>{key === 'workbench'
+          ? <WorkbenchTile module={module} onPage={onPage} />
+          : <button type="button" className="module-tile" onClick={() => onPage(key)}><TileFace {...module} /></button>}</li>)}
+      </ul>
     </div>
   </div>
 }
 
-function WardStats({ admissions, loading }) {
-  const ready = admissions.filter((admission) => admission.status === READY).length
-  const inCare = admissions.filter((admission) => admission.status === IN_CARE).length
-  const cards = [
-    { label: 'Total admissions', value: admissions.length, icon: BedDouble, tone: 'all' },
-    { label: 'Ready for Admission', value: ready, icon: DoorOpen, tone: 'ready' },
-    { label: 'Under IP Care', value: inCare, icon: HeartPulse, tone: 'care' },
+function WardRow({ ward, onOpen }) {
+  const beds = useResource(`/wards/${ward.id}/beds`)
+  const admissions = useResource(`/wards/${ward.id}/admissions`)
+  const list = admissions.data?.admissions
+  const occupied = beds.data?.beds.filter((bed) => bed.occupied).length
+  const counts = [
+    [READY, 'Ready For Admission', (admission) => admission.status === READY],
+    [IN_CARE, 'Under IP Care', (admission) => admission.status === IN_CARE],
+    [MARKED_FOR_DISCHARGE, 'Marked for Discharge', (admission) => admission.status === IN_CARE && admission.discharge_status === 'marked'],
   ]
-  return <div className="stats-grid">{cards.map(({ label, value, icon: Icon, tone }) =>
-    <div className="stat-card" key={label}>
-      <span className={`stat-icon is-${tone}`}><Icon size={21} aria-hidden="true" /></span>
-      <div><span className="stat-label">{label}</span><strong className="stat-value">{loading ? '—' : value}</strong></div>
-    </div>)}</div>
+  const pending = (resource) => (resource.error ? <span title={resource.error}>—</span> : '…')
+
+  return <tr>
+    <th scope="row"><span className="ward-name"><Building2 aria-hidden="true" /> {ward.name}</span></th>
+    <td>{beds.data ? `${occupied} of ${beds.data.beds.length}` : pending(beds)}</td>
+    <td>{beds.data ? beds.data.beds.length - occupied : pending(beds)}</td>
+    {counts.map(([status, label, test]) => {
+      const count = list?.filter(test).length
+      return <td key={status}>{!list ? pending(admissions) : count
+        ? <button type="button" className="count-link" aria-label={`${count} ${label} in ${ward.name}`} onClick={() => onOpen(ward.id, status)}>{count}</button>
+        : 0}</td>
+    })}
+    <td><button type="button" className="btn btn-secondary" onClick={() => onOpen(ward.id, IN_CARE)}>Patient List</button></td>
+  </tr>
 }
 
-function PatientList({ ward, section, admissions, visible, loading, error, onRetry,
-  search, setSearch, status, setStatus, onReceive, onOpenOrders, onOpenDischarge }) {
-  const isPatientList = section === 'patients'
-  const view = workbenchViews[section]
-  const anyFilter = Boolean(search.trim() || (isPatientList && status))
-
-  return <>
-    <div className="page-heading">
-      <h1 className="page-title">{view.title}</h1>
-      <p className="page-description">{view.description ?? `Review and receive admissions assigned to ${ward.name}.`}</p>
-    </div>
-    {isPatientList && <WardStats admissions={admissions} loading={loading || Boolean(error)} />}
-    <section className="panel" aria-labelledby="patient-list-title">
-      <div className="panel-header">
-        <div><h2 id="patient-list-title" className="panel-title">Patient List</h2><p className="panel-description">{ward.name}</p></div>
-        <div className="toolbar">
-          <label className="search-box"><Search size={17} aria-hidden="true" />
-            <input aria-label="Search by patient name, patient ID, admission ID, or bed" placeholder="Search patients or IDs…"
-              value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} />
-          </label>
-          {isPatientList && <label className="status-filter">
-            <select aria-label="Patient status" value={status} onChange={(event) => setStatus(event.target.value)}>
-              <option value="">All statuses</option>
-              {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <ChevronDown size={14} aria-hidden="true" />
-          </label>}
-        </div>
-      </div>
-      {error ? <div className="empty-state"><p role="alert">{error}</p><button className="btn btn-secondary" onClick={onRetry}>Retry</button></div>
-        : loading ? <p className="empty-state" role="status">Loading admissions…</p>
-          : !visible.length ? <div className="empty-state"><UsersRound size={28} aria-hidden="true" />
-            <p>{anyFilter ? 'No matching admissions.' : isPatientList ? 'No admissions in this ward.' : 'No patients are under IP care in this ward.'}</p>
-            {anyFilter && <button className="btn btn-quiet" onClick={() => { setSearch(''); setStatus('') }}>Clear filters</button>}
-          </div> : <div className="table-wrap"><table className="patient-table">
-            <thead><tr><th scope="col">Patient</th><th scope="col">Admission ID</th><th scope="col">Bed</th>
-              <th scope="col">Admitted</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-            <tbody>{visible.map((admission) => <tr key={admission.id}>
-              <td><div className="patient-cell"><span className="patient-avatar" aria-hidden="true">{initials(admission.patient_name)}</span>
-                <span><strong className="patient-name">{admission.patient_name}</strong><span className="patient-meta">{admission.patient_number}</span></span>
-              </div></td>
-              <td>{admission.admission_number}</td><td>{admission.bed || '—'}</td><td>{formatDate(admission.admitted_at)}</td>
-              <td><Status status={admission.status} />
-                {admission.discharge_status && <span className="patient-meta discharge-status-label">
-                  {admission.discharge_status === 'marked' ? 'Marked for Discharge' : 'Discharge advised'}
-                </span>}
-              </td>
-              <td>{admission.status === READY
-                ? <button className="btn btn-secondary" aria-label={`Receive patient ${admission.patient_name}`} onClick={() => onReceive(admission)}><UserCheck size={15} /> Receive Patient</button>
-                : admission.status === IN_CARE && <div className="patient-actions">
-                  {section !== 'discharges' && <button className="btn btn-quiet" aria-label={`Open orders for ${admission.patient_name}`} onClick={() => onOpenOrders(admission)}><ClipboardList size={15} /> Orders</button>}
-                  {section !== 'clinical' && <button className="btn btn-quiet" aria-label={`Open discharge for ${admission.patient_name}`} onClick={() => onOpenDischarge(admission)}><ClipboardPenLine size={15} /> Discharge</button>}
-                </div>}
-              </td>
-            </tr>)}</tbody>
-          </table></div>}
-      {!loading && !error && <div className="table-footer" role="status">{visible.length} {visible.length === 1 ? 'admission' : 'admissions'}</div>}
-    </section>
-  </>
-}
-
-function Modal({ title, onClose, busy, children }) {
-  const ref = useRef(null)
-  useEffect(() => { ref.current.showModal() }, [])
-  return <dialog ref={ref} className="dialog" aria-labelledby="dialog-title" onCancel={(event) => {
-    event.preventDefault()
-    if (!busy) onClose()
-  }}>
-    <div className="dialog-header"><h2 id="dialog-title">{title}</h2>
-      <button className="btn btn-quiet icon-button" type="button" disabled={busy} onClick={onClose} aria-label="Close dialog"><X size={20} /></button>
-    </div>
-    {children}
-  </dialog>
-}
-
-function AdmissionContext({ admission }) {
-  return <div className="context-card">
-    <span className="patient-avatar" aria-hidden="true">{initials(admission.patient_name)}</span>
-    <div><strong className="patient-name">{admission.patient_name}</strong>
-      <span className="patient-meta">Admission {admission.admission_number} · {admission.ward_name}{admission.bed ? ` · Bed ${admission.bed}` : ''}</span>
-      {admission.received_at && <span className="patient-meta">Received {formatDate(admission.received_at, dateTime)}{admission.received_by ? ` by ${admission.received_by}` : ''}</span>}
-    </div>
-    <Status status={admission.status} />
-  </div>
-}
-
-function ReceiveDialog({ admission, onClose, onReceive, onConflict }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  async function save() {
-    setBusy(true)
-    setError('')
-    try {
-      const result = await api(`/admissions/${admission.id}/receive`, { method: 'POST' })
-      onReceive(result.admission)
-    } catch (failure) {
-      if (failure.status === 409) {
-        onConflict(failure.message)
-      } else {
-        setError(failure.message)
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <Modal title="Receive Patient" onClose={onClose} busy={busy}>
-    <div className="dialog-body">
-      <AdmissionContext admission={admission} />
-      <p>Confirm receipt to move this admission to <strong>Under IP Care</strong>. The workbench records the receiving employee and time.</p>
-      {error && <div className="alert" role="alert">{error}</div>}
-    </div>
-    <div className="dialog-footer">
-      <button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose} autoFocus>Cancel</button>
-      <button className="btn btn-primary" type="button" disabled={busy} onClick={save}><UserCheck size={17} /> {busy ? 'Saving…' : 'Save receipt'}</button>
-    </div>
-  </Modal>
-}
-
-function Orders({ admission, onBack, onDischarge, onNotice }) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [orderType, setOrderType] = useState('')
-  useEffect(() => {
-    const controller = new AbortController()
-    setError('')
-    api(`/admissions/${admission.id}/orders`, { signal: controller.signal }).then(setData).catch((failure) => {
-      if (failure.name !== 'AbortError') setError(failure.message)
-    })
-    return () => controller.abort()
-  }, [admission.id, reload])
-
-  function save(order) {
-    setOrderType('')
-    setData((current) => ({ ...current, orders: [order, ...current.orders.filter((existing) => existing.id !== order.id)] }))
-    onNotice('Order saved.')
-  }
-
-  return <>
-    <button className="btn btn-quiet back-link" onClick={onBack}><ArrowLeft size={17} /> Back to Patient List</button>
-    <div className="page-heading page-heading-actions">
-      <div><h1 className="page-title">Clinical Orders</h1><p className="page-description">Computerized Physician Order Entry</p></div>
-      <button className="btn btn-secondary" type="button" onClick={onDischarge}><ClipboardPenLine size={17} /> Discharge</button>
-    </div>
-    <AdmissionContext admission={data?.admission || admission} />
-    {error ? <div className="empty-state"><p role="alert">{error}</p><button className="btn btn-secondary" onClick={() => setReload((value) => value + 1)}>Retry</button></div>
-      : !data ? <p className="empty-state" role="status">Loading clinical orders…</p>
-        : <>
-          <div className="orders-grid" aria-label="Order types">{Object.entries(orderTypes).map(([key, { label, icon: Icon }]) =>
-            <button type="button" className={`order-card is-${key}`} key={key} onClick={() => setOrderType(key)}>
-              <span className="order-icon"><Icon size={22} aria-hidden="true" /></span><strong>{label}</strong>
-              <span className="order-card-action">New order <ArrowRight size={16} aria-hidden="true" /></span>
-            </button>)}</div>
-          <section className="panel" aria-labelledby="saved-orders-title">
-            <div className="panel-header"><h2 className="panel-title" id="saved-orders-title">Saved Orders</h2></div>
-            {!data.orders.length ? <p className="empty-state">No orders saved for this admission.</p> :
-              <div className="table-wrap"><table className="patient-table orders-table"><thead><tr>
-                <th scope="col">Order type</th><th scope="col">Items</th><th scope="col">Saved</th>
-              </tr></thead><tbody>{data.orders.map((order) => <tr key={order.id}>
-                <td>{orderTypes[order.type]?.label ?? order.type}</td>
-                <td><ul>{order.items.map((item) => <li key={item.id ?? item.catalog_item_id}>
-                  {item.name || item.catalog_item?.name || `Item ${item.catalog_item_id}`}
-                  {item.quantity && ` · ${item.quantity}${item.unit ? ` ${item.unit}` : ''}`}
-                  {item.frequency && ` · ${item.frequency}`}
-                  {item.instructions && <span className="patient-meta">{item.instructions}</span>}
-                </li>)}</ul></td>
-                <td>{formatDate(order.created_at, dateTime)}</td>
-              </tr>)}</tbody></table></div>}
-          </section>
-        </>}
-    {orderType && <OrderDialog admission={data.admission} type={orderType}
-      catalog={data.catalog.filter((item) => item.type === orderType)} frequencyOptions={data.frequency_options}
-      Modal={Modal} AdmissionContext={AdmissionContext}
-      onClose={() => setOrderType('')} onSaved={save} />}
-  </>
+/** Nursing WorkBench → Ward List: the census of each assigned ward. */
+function WardList({ wards, onOpen }) {
+  return <section className="list-panel" aria-labelledby="ward-list-title">
+    <div className="list-bar"><h1 id="ward-list-title">Ward List</h1></div>
+    {!wards.length ? <div className="empty-state"><p>You have no ward assignment. Contact your system administrator to request ward access.</p></div>
+      : <div className="table-wrap"><table className="nhims-table ward-table">
+        <thead><tr>
+          <th scope="col">Service Center</th><th scope="col">Occupied Beds</th><th scope="col">Vacant Beds</th>
+          <th scope="col">Ready For Admission</th><th scope="col">Under IP Care</th><th scope="col">Marked for Discharge</th><th scope="col">Action</th>
+        </tr></thead>
+        <tbody>{wards.map((ward) => <WardRow key={ward.id} ward={ward} onOpen={onOpen} />)}</tbody>
+      </table></div>}
+    {wards.length > 0 && <p className="table-footer">Select a count to open those patients in the Patient List.</p>}
+  </section>
 }
 
 export default function App() {
   const [session, setSession] = useState(null)
   const [starting, setStarting] = useState(true)
   const [serviceError, setServiceError] = useState('')
+  const [loginMessage, setLoginMessage] = useState('')
   const [wardId, setWardId] = useState('')
-  const [page, setPage] = useState('patients')
+  const [page, setPage] = useState('home')
   const [selection, setSelection] = useState(null)
-  const [receiving, setReceiving] = useState(null)
+  const [listState, setListState] = useState(() => patientListState())
   const [notice, setNotice] = useState('')
-  const [admissions, setAdmissions] = useState([])
-  const [filtered, setFiltered] = useState([])
-  const [listLoading, setListLoading] = useState(true)
-  const [filterLoading, setFilterLoading] = useState(false)
-  const [listError, setListError] = useState('')
-  const [filterError, setFilterError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
+  const [unsaved, setUnsaved] = useState(0)
+  const [leaving, setLeaving] = useState(null)
+  const main = useRef(null)
   const ward = session?.wards.find((entry) => String(entry.id) === wardId)
-  const section = page === 'orders' ? 'clinical' : page === 'discharge' ? 'discharges' : page
-  const viewingAdmission = page !== section
-  const filterStatus = section === 'patients' ? status : IN_CARE
-  const term = search.trim()
+  const ModuleView = modules[page]?.view
+  const trail = trailFor(page)
+  const title = trail.length ? trail[trail.length - 1][0] : 'Home'
 
   function begin(data) {
     if (!data?.user) return
     setSession(data)
     setWardId(data.wards.length ? String(data.wards[0].id) : '')
-    setPage('patients')
+    setPage('home')
     setSelection(null)
-    setReceiving(null)
-    setSearch('')
-    setStatus('')
+    setListState(patientListState())
     setNotice('')
-    setAdmissions([])
-    setFiltered([])
-    setListLoading(true)
-    setListError('')
+    setLoginMessage('')
+    setUnsaved(0)
+    setLeaving(null)
   }
 
   async function start() {
@@ -388,131 +333,113 @@ export default function App() {
 
   useEffect(() => {
     start()
-    function endSession() {
+    function ended() {
       setSession(null)
-      setReceiving(null)
+      setLeaving(null)
       setNotice('')
+      setLoginMessage('Your session has ended. Log in again to continue.')
     }
-    window.addEventListener('ipwards-session-ended', endSession)
-    return () => window.removeEventListener('ipwards-session-ended', endSession)
+    window.addEventListener('ipwards-session-ended', ended)
+    return () => window.removeEventListener('ipwards-session-ended', ended)
   }, [])
 
   useEffect(() => {
-    if (!wardId || !session) return
-    const controller = new AbortController()
-    setListLoading(true)
-    setListError('')
-    api(`/wards/${wardId}/admissions`, { signal: controller.signal }).then(({ admissions: entries }) => {
-      setAdmissions(entries)
-      setListLoading(false)
-    }).catch((failure) => {
-      if (failure.name === 'AbortError') return
-      setListError(failure.message)
-      setListLoading(false)
-    })
-    return () => controller.abort()
-  }, [wardId, session, reload])
+    document.title = `${title} | IP/Wards`
+  }, [title])
 
   useEffect(() => {
-    if (!wardId || !session || (!term && !filterStatus) || viewingAdmission) {
-      setFilterLoading(false)
-      setFilterError('')
-      return
-    }
-    const controller = new AbortController()
-    setFilterLoading(true)
-    setFilterError('')
-    const params = new URLSearchParams()
-    if (term) params.set('search', term)
-    if (filterStatus) params.set('status', filterStatus)
-    const timer = window.setTimeout(() => {
-      api(`/wards/${wardId}/admissions?${params}`, { signal: controller.signal }).then(({ admissions: entries }) => {
-        setFiltered(entries)
-        setFilterLoading(false)
-      }).catch((failure) => {
-        if (failure.name === 'AbortError') return
-        setFilterError(failure.message)
-        setFilterLoading(false)
-      })
-    }, term ? 180 : 0)
-    return () => { window.clearTimeout(timer); controller.abort() }
-  }, [wardId, session, term, filterStatus, viewingAdmission, reload])
+    // After a page change, start reading from the new page unless focus is already inside it.
+    if (main.current && !main.current.contains(document.activeElement)) main.current.focus({ preventScroll: true })
+  }, [page])
 
-  async function logout() {
-    try {
-      await api('/logout', { method: 'POST' })
-      setSession(null)
-      setReceiving(null)
+  /** Run a navigation, first asking to leave the order entry screen when it has unsaved lines. */
+  function guard(action) {
+    if (page === 'orders' && unsaved > 0) setLeaving(() => action)
+    else action()
+  }
+
+  function show(next, { list, admission } = {}) {
+    guard(() => {
+      if (list) setListState(list)
+      setSelection(next === 'orders' ? admission : null)
+      setPage(next)
       setNotice('')
-    } catch (failure) {
-      if (failure.status !== 401) setNotice(failure.message)
-    }
+      window.scrollTo(0, 0)
+    })
   }
 
-  function changePage(next) {
-    if (viewingAdmission) setReload((value) => value + 1)
-    setPage(next)
-    setSelection(null)
-    setSearch('')
-    setStatus('')
-    setNotice('')
+  /** Menus open the Patient List with its default criteria; Back To Patient List keeps the last search. */
+  function openPage(next) {
+    show(next, next === 'patients' ? { list: patientListState() } : {})
   }
 
-  function changeWard(next) {
-    changePage(section)
-    setWardId(next)
-    setAdmissions([])
-    setFiltered([])
-    setListLoading(true)
-    setListError('')
+  function openPatientList(status, wardKey) {
+    show('patients', { list: patientListState({ status, ward: String(wardKey) }) })
   }
 
-  function openAdmission(admission, next) {
-    setNotice('')
-    setSelection(admission)
-    setPage(next)
+  function logout() {
+    guard(async () => {
+      try {
+        await api('/logout', { method: 'POST' })
+        setSession(null)
+        setLoginMessage('')
+      } catch (failure) {
+        if (failure.status !== 401) setNotice(failure.message)
+      }
+    })
   }
 
-  function updateAdmission(updated) {
-    for (const apply of [setAdmissions, setFiltered]) {
-      apply((entries) => entries.map((item) => item.id === updated.id ? updated : item))
-    }
-    setSelection((current) => current?.id === updated.id ? updated : current)
+  if (starting) return <main className="app-loading" role="status">Opening IP/Wards…</main>
+  if (!session) return <Login onLogin={begin} serviceError={serviceError} onRetry={start} message={loginMessage} />
+
+  let content
+  if (page === 'home') {
+    content = <HomePage session={session} onOpen={() => show('inpatient')} />
+  } else if (page === 'inpatient') {
+    content = <InpatientPage onPage={openPage} />
+  } else if (page === 'patients') {
+    content = <PatientList session={session} state={listState} onState={setListState} onNotice={setNotice}
+      onOpenOrders={(admission) => show('orders', { admission })} />
+  } else if (page === 'wards') {
+    content = <WardList wards={session.wards} onOpen={(wardKey, status) => openPatientList(status, wardKey)} />
+  } else if (page === 'orders' && selection) {
+    content = <ClinicalOrders key={selection.id} admission={selection} session={session} onBack={() => show('patients')} onDirty={setUnsaved} />
+  } else if (ModuleView) {
+    content = ward ? <div className="page-content"><ModuleView key={`${page}:${ward.id}`} ward={ward} wards={session.wards} onNotice={setNotice}
+      onOpenPatientList={() => openPatientList(READY, ward.id)} /></div>
+      : <div className="empty-state"><h1>No ward assignment</h1><p>Contact your system administrator to request ward access.</p></div>
   }
 
-  function completeReceipt(updated) {
-    updateAdmission(updated)
-    setNotice(`${updated.patient_name} is now Under IP Care.`)
-    setReceiving(null)
-    setReload((value) => value + 1)
-  }
-
-  function receiptConflict(message) {
-    setNotice(message)
-    setReceiving(null)
-    setReload((value) => value + 1)
-  }
-
-  if (starting) return <main className="empty-state" role="status">Opening IP/Wards…</main>
-  if (!session) return <Login onLogin={begin} serviceError={serviceError} onRetry={start} />
-
-  return <Shell session={session} ward={ward} section={section} onPage={changePage} onWard={changeWard} onLogout={logout}>
-    {notice && <div className="alert notice" role="status"><span>{notice}</span>
-      <button className="btn btn-quiet icon-button" type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={17} /></button></div>}
-    {!ward ? <div className="empty-state"><h1>No ward assignment</h1><p>Contact your system administrator to request ward access.</p></div>
-      : page === 'orders' && selection
-        ? <Orders key={selection.id} admission={selection} onBack={() => changePage('patients')} onNotice={setNotice}
-          onDischarge={() => openAdmission(selection, 'discharge')} />
-        : page === 'discharge' && selection
-          ? <Discharge key={selection.id} admission={selection} onBack={() => changePage('patients')} onNotice={setNotice}
-            onOpenOrders={() => openAdmission(selection, 'orders')} onChanged={updateAdmission}
-            Modal={Modal} AdmissionContext={AdmissionContext} formatDateTime={(value) => formatDate(value, dateTime)} />
-          : <PatientList ward={ward} section={section} admissions={admissions}
-            visible={term || filterStatus ? filtered.filter((item) => !filterStatus || item.status === filterStatus) : admissions}
-            loading={listLoading || filterLoading} error={listError || filterError} search={search} setSearch={setSearch}
-            status={status} setStatus={setStatus} onRetry={() => setReload((value) => value + 1)} onReceive={setReceiving}
-            onOpenOrders={(admission) => openAdmission(admission, 'orders')}
-            onOpenDischarge={(admission) => openAdmission(admission, 'discharge')} />}
-    {receiving && <ReceiveDialog admission={receiving} onClose={() => setReceiving(null)} onReceive={completeReceipt} onConflict={receiptConflict} />}
-  </Shell>
+  const workbenchPage = page === 'patients' || page === 'wards' || page === 'orders'
+  return <div className="app-frame">
+    <a className="skip-link" href="#main">Skip to main content</a>
+    <Header page={page} onHome={() => show('home')} />
+    <div className="app-subbar">
+      <Breadcrumbs page={page} onPage={(target) => show(target)} />
+      <div className="app-subbar-tools">
+        {ModuleView && session.wards.length > 0 && <label className="ward-select">Ward
+          <select value={wardId} onChange={(event) => { setWardId(event.target.value); setNotice('') }}>
+            {session.wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>}
+        <UserMenu session={session} onLogout={logout} />
+      </div>
+    </div>
+    <main id="main" ref={main} tabIndex={-1} className={`app-main ${workbenchPage ? 'is-workbench' : `is-${ModuleView ? 'module' : page}`}`}>
+      {notice && <div className="alert notice" role="status"><span>{notice}</span>
+        <button className="btn btn-quiet icon-button" type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={17} /></button>
+      </div>}
+      {content}
+    </main>
+    {workbenchPage && <SideTabs onPage={openPage} />}
+    {leaving && <ConfirmDialog title="Leave Order Entry"
+      message={`${unsaved} order ${unsaved === 1 ? 'line is' : 'lines are'} not saved. Leave and discard ${unsaved === 1 ? 'it' : 'them'}? To keep ${unsaved === 1 ? 'it' : 'them'}, select Stay, then Save Order or Save As Draft.`}
+      confirmLabel="Leave" busyLabel="Leaving…" cancelLabel="Stay" onClose={() => setLeaving(null)}
+      onConfirm={async () => {
+        const action = leaving
+        setLeaving(null)
+        setUnsaved(0)
+        await action()
+      }} />}
+  </div>
 }

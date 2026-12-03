@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Admission;
+use App\Support\ClinicalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -19,6 +20,22 @@ class OrderController
         'Once', 'Daily', 'Twice daily', 'Three times daily', 'Four times daily', 'As needed',
     ];
 
+    /** Pharmacy order priorities; Routine is the usual choice. */
+    private const PRIORITIES = ['Routine', 'Urgent', 'STAT'];
+
+    /** Stores that issue medication and medical supplies to the wards. */
+    private const STORES = ['IP Pharmacy', 'Pharmacy Satellite', 'Central Supply'];
+
+    /** Item fields each order type accepts besides catalog_item_id and quantity. */
+    private const ITEM_FIELDS = [
+        'diagnostic' => [],
+        'drug' => [
+            'frequency', 'instructions', 'dose', 'intake_quantity', 'start_date', 'days', 'priority', 'store', 'remarks',
+            'discharge_medication',
+        ],
+        'supply' => ['start_date', 'store'],
+    ];
+
     public function index(Request $request, int $admission): JsonResponse
     {
         $record = Admission::details()->findOrFail($admission);
@@ -27,10 +44,13 @@ class OrderController
 
         return response()->json([
             'admission' => $record->payload(),
-            'orders' => $canOrder ? $this->orders($admission) : [],
+            'orders' => $this->orders($admission),
             'catalog' => $canOrder ? DB::table('catalog_items')->where('active', true)->orderBy('name')
                 ->get(['id', 'type', 'code', 'name', 'unit', 'department', 'service_center']) : [],
             'frequency_options' => $canOrder ? self::FREQUENCY_OPTIONS : [],
+            'priorities' => $canOrder ? self::PRIORITIES : [],
+            'stores' => $canOrder ? self::STORES : [],
+            'physicians' => $canOrder ? DB::table('physicians')->orderBy('name')->get(['id', 'name']) : [],
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -42,25 +62,65 @@ class OrderController
         $this->ensureUnderCare($admissionRecord);
 
         $type = $request->input('type');
+        $fields = is_string($type) ? (self::ITEM_FIELDS[$type] ?? []) : [];
+        $accepts = fn (string $field): bool => in_array($field, $fields, true);
+        $itemOnly = fn (string $field): array => [Rule::prohibitedIf(! $accepts($field)), 'nullable'];
         $payload = $request->validate([
             'type' => ['required', Rule::in(self::TYPES)],
             'request_key' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'consulting_doctor_id' => ['nullable', 'integer', 'min:1', Rule::exists('physicians', 'id')],
+            'remarks' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'list', 'min:1', 'max:50'],
-            'items.*' => ['required', 'array:catalog_item_id,quantity,frequency,instructions'],
+            'items.*' => ['required', 'array:catalog_item_id,quantity,'.implode(',', self::ITEM_FIELDS['drug'])],
             'items.*.catalog_item_id' => ['required', 'integer', 'min:1', 'distinct'],
             'items.*.quantity' => [Rule::requiredIf(in_array($type, ['drug', 'supply'], true)), 'nullable', 'integer', 'between:1,100000'],
-            'items.*.frequency' => [Rule::requiredIf($type === 'drug'), Rule::prohibitedIf($type !== 'drug'), 'nullable', 'string', 'max:100'],
-            'items.*.instructions' => [Rule::prohibitedIf($type !== 'drug'), 'nullable', 'string', 'max:500'],
+            'items.*.frequency' => [Rule::requiredIf($type === 'drug'), ...$itemOnly('frequency'), 'string', 'max:100'],
+            'items.*.instructions' => [...$itemOnly('instructions'), 'string', 'max:500'],
+            'items.*.dose' => [...$itemOnly('dose'), 'string', 'max:100'],
+            'items.*.intake_quantity' => [...$itemOnly('intake_quantity'), 'numeric', 'decimal:0,2', 'min:0.01', 'max:10000'],
+            'items.*.start_date' => [...$itemOnly('start_date'), ClinicalTime::INPUT_RULE],
+            'items.*.days' => [...$itemOnly('days'), 'integer', 'between:1,365'],
+            'items.*.priority' => [...$itemOnly('priority'), Rule::in(self::PRIORITIES)],
+            'items.*.store' => [...$itemOnly('store'), Rule::in(self::STORES)],
+            'items.*.remarks' => [...$itemOnly('remarks'), 'string', 'max:500'],
+            'items.*.discharge_medication' => [...$itemOnly('discharge_medication'), 'boolean'],
         ]);
         $items = collect($payload['items'])->map(fn (array $item) => [
             'catalog_item_id' => (int) $item['catalog_item_id'],
             'quantity' => $payload['type'] === 'diagnostic' ? 1 : (int) $item['quantity'],
             'frequency' => $item['frequency'] ?? null,
             'instructions' => $item['instructions'] ?? null,
+            'dose' => $item['dose'] ?? null,
+            'intake_quantity' => isset($item['intake_quantity']) ? round((float) $item['intake_quantity'], 2) : null,
+            'start_at' => isset($item['start_date']) ? ClinicalTime::fromInput($item['start_date']) : null,
+            'days' => isset($item['days']) ? (int) $item['days'] : null,
+            'priority' => $item['priority'] ?? null,
+            'store' => $item['store'] ?? null,
+            'remarks' => $item['remarks'] ?? null,
+            'discharge_medication' => (bool) ($item['discharge_medication'] ?? false),
         ]);
-        $fingerprint = hash('sha256', json_encode([$payload['type'], $items->sortBy('catalog_item_id')->values()], JSON_THROW_ON_ERROR));
+        $order = [
+            'consulting_doctor_id' => isset($payload['consulting_doctor_id']) ? (int) $payload['consulting_doctor_id'] : null,
+            'remarks' => $payload['remarks'] ?? null,
+        ];
 
-        $result = DB::transaction(function () use ($admission, $user, $payload, $items, $fingerprint): array {
+        $admittedAt = Carbon::parse($admissionRecord->admitted_at)->startOfMinute();
+        foreach ($items as $index => $item) {
+            if ($item['start_at']?->lessThan($admittedAt)) {
+                throw ValidationException::withMessages([
+                    "items.$index.start_date" => 'The start date cannot be earlier than the admission date.',
+                ]);
+            }
+        }
+
+        $fingerprint = hash('sha256', json_encode([
+            $payload['type'],
+            $items->map(fn (array $item) => ['start_at' => $item['start_at']?->toIso8601String()] + $item)
+                ->sortBy('catalog_item_id')->values(),
+            $order,
+        ], JSON_THROW_ON_ERROR));
+
+        $result = DB::transaction(function () use ($admission, $user, $payload, $items, $order, $fingerprint): array {
             $record = Admission::query()->lockForUpdate()->findOrFail($admission);
             $user->authorizeWard($record->ward_id);
             $this->ensureUnderCare($record);
@@ -84,7 +144,7 @@ class OrderController
                 }
             }
 
-            $orderId = DB::table('orders')->insertGetId([
+            $orderId = DB::table('orders')->insertGetId($order + [
                 'admission_id' => $record->id,
                 'type' => $payload['type'],
                 'request_key' => $payload['request_key'],
@@ -107,34 +167,55 @@ class OrderController
 
     private function ensureUnderCare(Admission $admission): void
     {
+        abort_if($admission->status === Admission::DISCHARGED, 409, 'This patient has already been discharged.');
         abort_unless($admission->status === Admission::UNDER_CARE, 409, 'Receive this patient before creating an order.');
     }
 
     private function orders(int $admission, ?int $orderId = null): Collection
     {
         $query = DB::table('orders')->join('users', 'users.id', '=', 'orders.created_by')
+            ->leftJoin('physicians as consulting_doctor', 'consulting_doctor.id', '=', 'orders.consulting_doctor_id')
             ->where('orders.admission_id', $admission)->orderByDesc('orders.id')
-            ->select('orders.id', 'orders.admission_id', 'orders.type', 'orders.created_at', 'users.name as created_by');
+            ->select(
+                'orders.id', 'orders.admission_id', 'orders.type', 'orders.created_at', 'users.name as created_by',
+                'orders.consulting_doctor_id', 'consulting_doctor.name as consulting_doctor', 'orders.remarks',
+            );
 
         if ($orderId !== null) {
             $query->where('orders.id', $orderId);
         }
 
         $orders = $query->get();
-        $itemsByOrder = DB::table('order_items')->whereIn('order_id', $orders->pluck('id'))->orderBy('id')
-            ->get(['order_id', 'catalog_item_id', 'name', 'code', 'unit', 'quantity', 'frequency', 'instructions'])
+        $itemsByOrder = DB::table('order_items')
+            ->leftJoin('catalog_items', 'catalog_items.id', '=', 'order_items.catalog_item_id')
+            ->whereIn('order_items.order_id', $orders->pluck('id'))->orderBy('order_items.id')
+            ->get([
+                'order_items.order_id', 'order_items.catalog_item_id', 'order_items.name', 'order_items.code', 'order_items.unit',
+                'order_items.quantity', 'order_items.frequency', 'order_items.instructions', 'order_items.dose',
+                'order_items.intake_quantity', 'order_items.start_at', 'order_items.days', 'order_items.priority',
+                'order_items.store', 'order_items.remarks', 'order_items.discharge_medication',
+                'catalog_items.department', 'catalog_items.service_center',
+            ])
             ->groupBy('order_id');
 
         return $orders->map(function (object $order) use ($itemsByOrder): array {
             return [
                 ...((array) $order),
+                'consulting_doctor_id' => $order->consulting_doctor_id === null ? null : (int) $order->consulting_doctor_id,
                 'created_at' => Carbon::parse($order->created_at)->toISOString(),
                 'items' => $itemsByOrder->get($order->id, collect())->map(function (object $item): array {
                     $details = (array) $item;
                     unset($details['order_id']);
 
-                    return $details;
-                }),
+                    return [
+                        ...$details,
+                        'quantity' => (int) $item->quantity,
+                        'intake_quantity' => $item->intake_quantity === null ? null : (float) $item->intake_quantity,
+                        'start_at' => ClinicalTime::iso($item->start_at),
+                        'days' => $item->days === null ? null : (int) $item->days,
+                        'discharge_medication' => (bool) $item->discharge_medication,
+                    ];
+                })->values(),
             ];
         });
     }

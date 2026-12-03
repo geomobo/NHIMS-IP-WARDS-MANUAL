@@ -23,8 +23,9 @@ class User extends Authenticatable
         return $this->belongsToMany(Ward::class, 'user_wards');
     }
 
-    public function authorizeWard(int $ward): void
+    /** Allow the request when the user is assigned to at least one of the given wards. */
+    public function authorizeWard(int ...$wards): void
     {
-        abort_unless($this->wards()->whereKey($ward)->exists(), 403, 'You do not have access to this ward.');
+        abort_unless($this->wards()->whereKey($wards)->exists(), 403, 'You do not have access to this ward.');
     }
 }
