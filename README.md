@@ -49,7 +49,7 @@ The development plan leaves the ordering cutoff, staff permissions, employee pro
 
 ## Run locally
 
-Use Node.js `^20.19.0` or `>=22.12.0`, npm, PHP 8.4.1 or later, and Composer. Use PostgreSQL with `pdo_pgsql` for the planned configuration or SQLite with `pdo_sqlite` for a local demo.
+Use Node.js `^20.19.0` or `>=22.12.0`, npm, PHP 8.4.1 or later, and Composer. Use PostgreSQL with `pdo_pgsql`.
 
 Use PowerShell from the project folder.
 
@@ -61,12 +61,6 @@ php artisan key:generate
 ```
 
 For **PostgreSQL**, create an empty database for this app and set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `backend/.env`.
-
-For **SQLite**, set `DB_CONNECTION=sqlite` and set `DB_DATABASE` to the absolute path of `backend/database/database.sqlite`. Use forward slashes and quote the path if it contains spaces. Create the file in PowerShell for a fresh demo.
-
-```powershell
-New-Item database/database.sqlite -ItemType File
-```
 
 Then prepare and start the Laravel API. `db:seed` inserts demo records in an environment with `APP_ENV=local` or `testing`.
 
