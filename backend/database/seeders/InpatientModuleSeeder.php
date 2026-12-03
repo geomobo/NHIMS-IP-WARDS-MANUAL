@@ -22,13 +22,18 @@ class InpatientModuleSeeder extends Seeder
             ['code' => 'DIRECT-SCHEDULED', 'name' => 'Direct Admission - Scheduled'],
         ]);
 
-        foreach (['MED' => 'M', 'SURG' => 'S'] as $wardCode => $prefix) {
+        // Ward code => [bed prefix, number of beds].
+        $bedLayout = ['MED' => ['M', 8], 'SURG' => ['S', 8], 'PED' => ['P', 8], 'OB' => ['O', 8], 'ICU' => ['I', 6], 'PVT' => ['V', 6]];
+        foreach (DatabaseSeeder::SERVICE_CENTERS as $code => [, $beds]) {
+            $bedLayout[$code] = [$code, $beds];
+        }
+        foreach ($bedLayout as $wardCode => [$prefix, $count]) {
             $ward = DB::table('wards')->where('code', $wardCode)->value('id');
             if ($ward !== null) {
                 DB::table('beds')->insertOrIgnore(array_map(fn (int $number) => [
                     'ward_id' => $ward,
                     'code' => sprintf('%s-%02d', $prefix, $number),
-                ], range(1, 8)));
+                ], range(1, $count)));
             }
         }
 
@@ -56,6 +61,14 @@ class InpatientModuleSeeder extends Seeder
             ['AR-SEED-04', 'ADM-260004', 'WARD001', 'DEMO-PHYS-01', 'ER-GENERAL', 'Hypertensive urgency'],
             ['AR-SEED-05', 'ADM-260005', 'WARD002', 'DEMO-PHYS-03', 'ER-GENERAL', 'Acute appendicitis for appendectomy'],
             ['AR-SEED-06', 'ADM-260006', 'WARD002', 'DEMO-PHYS-02', 'DIRECT-SCHEDULED', 'Scheduled inguinal hernia repair'],
+            ['AR-SEED-07', 'ADM-260007', 'WARD003', 'DEMO-PHYS-01', 'ER-GENERAL', 'Dengue fever with warning signs'],
+            ['AR-SEED-08', 'ADM-260008', 'WARD003', 'DEMO-PHYS-02', 'ER-GENERAL', 'Acute bronchiolitis'],
+            ['AR-SEED-09', 'ADM-260009', 'WARD004', 'DEMO-PHYS-03', 'ER-GENERAL', 'Preterm labor at 34 weeks'],
+            ['AR-SEED-10', 'ADM-260010', 'WARD004', 'DEMO-PHYS-03', 'DIRECT-SCHEDULED', 'Scheduled cesarean section'],
+            ['AR-SEED-11', 'ADM-260011', 'WARD005', 'DEMO-PHYS-01', 'ER-GENERAL', 'Acute myocardial infarction'],
+            ['AR-SEED-12', 'ADM-260012', 'WARD005', 'DEMO-PHYS-02', 'ER-GENERAL', 'Septic shock from pneumonia'],
+            ['AR-SEED-13', 'ADM-260013', 'WARD006', 'DEMO-PHYS-01', 'DIRECT-WALKIN', 'Chest pain for cardiac workup'],
+            ['AR-SEED-14', 'ADM-260014', 'WARD006', 'DEMO-PHYS-03', 'DIRECT-SCHEDULED', 'Elective total knee replacement'],
         ];
         foreach ($admitted as $request) {
             $this->admittedRequest(...$request);

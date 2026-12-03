@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Accessibility, ArrowLeftRight, BedSingle, ChevronDown, CircleUserRound, CirclePlus, FilePen, HeartPulse, History, House,
-  LayoutDashboard, Link2, ListTodo, Lock, LogOut, MonitorCheck, Settings, TriangleAlert, UserRound, UsersRound, X,
+  Accessibility, ArrowLeftRight, BedSingle, Building2, ChevronDown, ChevronRight, CircleUserRound, FilePen, HeartPulse,
+  History, House, LayoutDashboard, Link2, ListTodo, Lock, LogOut, Menu, MonitorCheck, PanelLeftClose, PanelLeftOpen, Settings,
+  TriangleAlert, UsersRound, X,
 } from 'lucide-react'
 import { api } from './api'
 import { AdmissionPage, AdmissionRequestPage } from './AdmissionRequests.jsx'
@@ -9,7 +10,7 @@ import ClinicalOrders from './ClinicalOrders.jsx'
 import { DischargePage, DischargedPatientsPage } from './DischargeModules.jsx'
 import PatientList, { patientListState } from './PatientList.jsx'
 import { TransferPage } from './Transfers.jsx'
-import { ConfirmDialog, NOT_AVAILABLE, READY } from './ui.jsx'
+import { ConfirmDialog, NOT_AVAILABLE, READY, initials } from './ui.jsx'
 import WardList from './WardList.jsx'
 
 /** Inpatient tiles, in the order of the NHIMS Inpatient screen. Nursing WorkBench opens a menu instead of a page. */
@@ -114,19 +115,73 @@ function Login({ onLogin, serviceError, onRetry, message }) {
   </main>
 }
 
-function Header({ page, onHome }) {
-  return <header className="app-header">
-    <button type="button" className="app-brand" onClick={onHome}>
-      <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> IP/Wards
-    </button>
-    <nav className="app-nav" aria-label="Main">
-      <button type="button" className="app-nav-link" aria-current={page === 'home' ? 'page' : undefined} onClick={onHome}>
-        <House aria-hidden="true" /> <span>Home</span>
+/** The page a sidebar link marks as current: the order entry screen belongs to the Patient List. */
+const sidebarPage = (page) => (page === 'orders' ? 'patients' : page)
+
+function SidebarLink({ label, icon: Icon, current, collapsed, onSelect }) {
+  return <li><button type="button" className="sidebar-link" aria-current={current ? 'page' : undefined}
+    title={collapsed ? label : undefined} onClick={onSelect}>
+    <Icon aria-hidden="true" /> <span className="sidebar-label">{label}</span>
+  </button></li>
+}
+
+/**
+ * The left menu: Home, Inpatient and the Inpatient modules. On wide screens it can be
+ * narrowed to its icons; on narrow screens it opens over the page from the menu button.
+ */
+function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage }) {
+  const active = sidebarPage(page)
+  const link = (key, label, icon, select) => <SidebarLink key={key} label={label} icon={icon} current={active === key}
+    collapsed={collapsed} onSelect={select ?? (() => onPage(key))} />
+
+  return <>
+    {open && <button type="button" className="sidebar-backdrop" aria-label="Close the menu" tabIndex={-1} onClick={onClose} />}
+    <aside id="app-sidebar" className={`sidebar${open ? ' is-open' : ''}${collapsed ? ' is-collapsed' : ''}`}>
+      <div className="sidebar-head">
+        <button type="button" className="sidebar-brand" onClick={onHome} title="Home">
+          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">IP/Wards</span>
+        </button>
+        <button type="button" className="sidebar-close" aria-label="Close the menu" onClick={onClose}><X aria-hidden="true" /></button>
+      </div>
+      <nav className="sidebar-nav" aria-label="Main">
+        {/* After login only Inpatient shows; its lists and modules appear once Inpatient is opened. */}
+        <ul>{link('inpatient', 'Inpatient', BedSingle)}</ul>
+        {page !== 'home' && <>
+          <p className="sidebar-section"><span className="sidebar-label">Inpatient Modules</span></p>
+          <ul>{Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}</ul>
+        </>}
+        {/* On narrow screens the header's links move here, since the top bar has no room for them. */}
+        <p className="sidebar-section sidebar-more"><span className="sidebar-label">More</span></p>
+        <ul className="sidebar-more">{headerLinks.map(([label, Icon]) => <li key={label}>
+          <button type="button" className="sidebar-link" aria-disabled="true" title={NOT_AVAILABLE}>
+            <Icon aria-hidden="true" /> <span className="sidebar-label">{label}</span>
+          </button>
+        </li>)}</ul>
+      </nav>
+      <button type="button" className="sidebar-collapse" aria-pressed={collapsed} onClick={onCollapse}
+        title={collapsed ? 'Show menu labels' : undefined}>
+        {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+        <span className={collapsed ? 'visually-hidden' : 'sidebar-label'}>{collapsed ? 'Show menu labels' : 'Hide menu labels'}</span>
       </button>
-      {headerLinks.map(([label, Icon]) => <button key={label} type="button" className="app-nav-link" aria-disabled="true" title={NOT_AVAILABLE}>
-        <Icon aria-hidden="true" /> <span>{label}</span>
-      </button>)}
-    </nav>
+    </aside>
+  </>
+}
+
+/** Top bar: the page title over its breadcrumbs, the ward choice, the header links, and the user menu. */
+function Topbar({ title, page, menuOpen, onMenu, onPage, tools, session, onLogout }) {
+  return <header className="topbar">
+    <button type="button" className="topbar-menu" aria-label="Open the menu" aria-expanded={menuOpen} aria-controls="app-sidebar"
+      onClick={onMenu}><Menu aria-hidden="true" /></button>
+    <div className="topbar-heading">
+      <p className="topbar-title">{title}</p>
+      <Breadcrumbs page={page} onPage={onPage} />
+    </div>
+    <div className="topbar-tools">
+      {tools}
+      <span className="topbar-links">{headerLinks.map(([label, Icon]) => <button key={label} type="button" className="topbar-icon"
+        aria-label={label} aria-disabled="true" title={`${label}: ${NOT_AVAILABLE}`}><Icon aria-hidden="true" /></button>)}</span>
+      <UserMenu session={session} onLogout={onLogout} />
+    </div>
   </header>
 }
 
@@ -150,55 +205,54 @@ function UserMenu({ session, onLogout }) {
   return <div className="user-menu" ref={popup.container} onBlur={popup.onBlur}>
     <button ref={popup.trigger} type="button" className="user-menu-button" aria-expanded={popup.open} aria-controls="user-menu-panel"
       onClick={() => popup.setOpen(!popup.open)}>
-      <UserRound aria-hidden="true" /> <span>{session.user.name}</span> <ChevronDown aria-hidden="true" />
+      <span className="user-avatar" aria-hidden="true">{initials(session.user.name)}</span>
+      <span className="user-menu-label">{session.user.name}</span> <ChevronDown aria-hidden="true" />
     </button>
     <div id="user-menu-panel" className="user-menu-panel" tabIndex={-1} hidden={!popup.open}>
       <p className="user-menu-name"><strong>{session.user.name}</strong><span>{session.user.employee_id}</span></p>
-      <p className="user-menu-wards">{session.wards.length ? session.wards.map(({ name }) => name).join(', ') : 'No ward assignment'}</p>
+      {session.wards.length
+        ? <ul className="user-menu-wards" aria-label="Assigned wards">{session.wards.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
+        : <p className="user-menu-wards">No ward assignment</p>}
       <button type="button" onClick={() => { popup.setOpen(false); onLogout() }}><LogOut aria-hidden="true" /> Logout</button>
     </div>
   </div>
 }
 
-/** The Home and Links tabs on the right edge of NHIMS screens. Links opens shortcuts to the Inpatient lists and modules. */
-function SideTabs({ onPage }) {
-  const popup = usePopup()
-  const go = (target) => {
-    popup.setOpen(false)
-    onPage(target)
-  }
-  return <nav className="side-tabs" aria-label="Shortcuts" ref={popup.container} onBlur={popup.onBlur}>
-    <button type="button" className="side-tab" onClick={() => go('inpatient')}>Home</button>
-    <button ref={popup.trigger} type="button" className="side-tab" aria-expanded={popup.open} aria-controls="side-links"
-      onClick={() => popup.setOpen(!popup.open)}>Links</button>
-    <div id="side-links" className="side-links" tabIndex={-1} hidden={!popup.open}>
-      <p>Nursing WorkBench</p>
-      {workbenchLinks.map(([key, label]) => <button key={key} type="button" onClick={() => go(key)}>{label}</button>)}
-      <p>Inpatient</p>
-      {Object.entries(modules).filter(([, { view }]) => view).map(([key, { label }]) =>
-        <button key={key} type="button" onClick={() => go(key)}>{label}</button>)}
-    </div>
-  </nav>
-}
-
 function HomePage({ session, onOpen }) {
   return <div className="home-page">
-    <h1 className="home-title">Welcome, {session.user.name}</h1>
-    <p className="home-description">{session.wards.length
-      ? `Assigned wards: ${session.wards.map(({ name }) => name).join(', ')}.` : 'You have no ward assignment yet.'}</p>
+    <section className="welcome-card">
+      <span className="user-avatar is-large" aria-hidden="true">{initials(session.user.name)}</span>
+      <div>
+        <h1 className="home-title">Welcome, {session.user.name}</h1>
+        {!session.wards.length && <p className="home-description">You have no ward assignment yet.</p>}
+      </div>
+    </section>
+    <h2 className="section-title">Modules</h2>
     <ul className="home-modules" aria-label="Modules">
       <li><button type="button" className="home-module" onClick={onOpen}>
         <span className="home-module-icon" aria-hidden="true"><BedSingle /></span>
-        <span className="home-module-label">Inpatient</span>
+        <span className="home-module-text">
+          <span className="home-module-label">Inpatient</span>
+          <span className="home-module-description">Record administrative and clinical activities</span>
+        </span>
+        <ChevronRight className="home-module-go" aria-hidden="true" />
       </button></li>
     </ul>
+    {session.wards.length > 0 && <>
+      <h2 className="section-title">Assigned Wards</h2>
+      <ul className="ward-cards" aria-label="Assigned wards">
+        {session.wards.map((ward) => <li key={ward.id} className="ward-card">
+          <span className="ward-card-icon" aria-hidden="true"><Building2 /></span> {ward.name}
+        </li>)}
+      </ul>
+    </>}
   </div>
 }
 
 function TileFace({ label, icon: Icon, children }) {
   return <>
+    <span className="module-tile-icon" aria-hidden="true"><Icon /></span>
     <span className="module-tile-title">{label}{children}</span>
-    <span className="module-tile-body"><span className="module-tile-icon" aria-hidden="true"><Icon /></span></span>
   </>
 }
 
@@ -206,10 +260,15 @@ function TileFace({ label, icon: Icon, children }) {
 function WorkbenchTile({ module, onPage }) {
   const popup = usePopup()
   const hovering = useRef(false)
+  const closing = useRef(null)
+  useEffect(() => () => clearTimeout(closing.current), [])
+  // Closing waits a moment, so the pointer can move from the tile down to the menu without it closing on the way.
   const pointer = (open) => (event) => {
     if (event.pointerType !== 'mouse') return
     hovering.current = open
-    popup.setOpen(open)
+    clearTimeout(closing.current)
+    if (open) popup.setOpen(true)
+    else closing.current = setTimeout(() => popup.setOpen(false), 250)
   }
 
   return <div className="module-tile-menu" ref={popup.container} onPointerEnter={pointer(true)} onPointerLeave={pointer(false)}
@@ -231,12 +290,11 @@ function InpatientPage({ onPage }) {
       <div><h1>Inpatient</h1><p>Record administrative and clinical activities</p></div>
     </header>
     <div className="inpatient-layout">
+      {/* The NHIMS Inpatient menu, shown as tabs: only Inpatient is in IP/Wards. */}
       <nav className="inpatient-menu" aria-label="Inpatient menu">
         {inpatientMenu.map((label) => label === 'Inpatient'
-          ? <span key={label} className="inpatient-menu-item" aria-current="page"><CirclePlus aria-hidden="true" /> {label}</span>
-          : <button key={label} type="button" className="inpatient-menu-item" aria-disabled="true" title={NOT_AVAILABLE}>
-            <CirclePlus aria-hidden="true" /> {label}
-          </button>)}
+          ? <span key={label} className="inpatient-menu-item" aria-current="page">{label}</span>
+          : <button key={label} type="button" className="inpatient-menu-item" aria-disabled="true" title={NOT_AVAILABLE}>{label}</button>)}
       </nav>
       <ul className="module-tiles" aria-label="Inpatient modules">
         {Object.entries(modules).map(([key, module]) => <li key={key}>{key === 'workbench'
@@ -259,6 +317,8 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [unsaved, setUnsaved] = useState(0)
   const [leaving, setLeaving] = useState(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ipwards.sidebarCollapsed') === 'true')
   const main = useRef(null)
   const ward = session?.wards.find((entry) => String(entry.id) === wardId)
   const ModuleView = modules[page]?.view
@@ -307,6 +367,22 @@ export default function App() {
   }, [title])
 
   useEffect(() => {
+    if (!menuOpen) return undefined
+    const escape = (event) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      document.querySelector('.topbar-menu')?.focus()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [menuOpen])
+
+  function toggleCollapsed() {
+    localStorage.setItem('ipwards.sidebarCollapsed', String(!collapsed))
+    setCollapsed(!collapsed)
+  }
+
+  useEffect(() => {
     // After a page change, start reading from the new page unless focus is already inside it.
     if (main.current && !main.current.contains(document.activeElement)) main.current.focus({ preventScroll: true })
   }, [page])
@@ -318,6 +394,7 @@ export default function App() {
   }
 
   function show(next, { list, admission } = {}) {
+    setMenuOpen(false)
     guard(() => {
       if (list) setListState(list)
       setSelection(next === 'orders' ? admission : null)
@@ -365,32 +442,30 @@ export default function App() {
     content = <ClinicalOrders key={selection.id} admission={selection} session={session} onBack={() => show('patients')} onDirty={setUnsaved} />
   } else if (ModuleView) {
     content = ward ? <div className="page-content"><ModuleView key={`${page}:${ward.id}`} ward={ward} wards={session.wards} onNotice={setNotice}
-      onOpenPatientList={() => openPatientList(READY, ward.id)} /></div>
+      onOpenPatientList={(status = READY) => openPatientList(status, ward.id)} /></div>
       : <div className="empty-state"><h1>No ward assignment</h1><p>Contact your system administrator to request ward access.</p></div>
   }
 
   const workbenchPage = page === 'patients' || page === 'wards' || page === 'orders'
-  return <div className="app-frame">
+  const wardChoice = ModuleView && session.wards.length > 0 && <label className="ward-select">Ward
+    <select value={wardId} onChange={(event) => { setWardId(event.target.value); setNotice('') }}>
+      {session.wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+    </select>
+  </label>
+  return <div className={`app-frame${collapsed ? ' is-collapsed' : ''}`}>
     <a className="skip-link" href="#main">Skip to main content</a>
-    <Header page={page} onHome={() => show('home')} />
-    <div className="app-subbar">
-      <Breadcrumbs page={page} onPage={(target) => show(target)} />
-      <div className="app-subbar-tools">
-        {ModuleView && session.wards.length > 0 && <label className="ward-select">Ward
-          <select value={wardId} onChange={(event) => { setWardId(event.target.value); setNotice('') }}>
-            {session.wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select>
-        </label>}
-        <UserMenu session={session} onLogout={logout} />
-      </div>
+    <Sidebar page={page} open={menuOpen} collapsed={collapsed} onCollapse={toggleCollapsed} onClose={() => setMenuOpen(false)}
+      onHome={() => show('home')} onPage={openPage} />
+    <div className="app-body">
+      <Topbar title={title} page={page} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} onPage={(target) => show(target)}
+        tools={wardChoice} session={session} onLogout={logout} />
+      <main id="main" ref={main} tabIndex={-1} className={`app-main ${workbenchPage ? 'is-workbench' : `is-${ModuleView ? 'module' : page}`}`}>
+        {notice && <div className="alert notice" role="status"><span>{notice}</span>
+          <button className="btn btn-quiet icon-button" type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={17} /></button>
+        </div>}
+        {content}
+      </main>
     </div>
-    <main id="main" ref={main} tabIndex={-1} className={`app-main ${workbenchPage ? 'is-workbench' : `is-${ModuleView ? 'module' : page}`}`}>
-      {notice && <div className="alert notice" role="status"><span>{notice}</span>
-        <button className="btn btn-quiet icon-button" type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={17} /></button>
-      </div>}
-      {content}
-    </main>
-    {workbenchPage && <SideTabs onPage={openPage} />}
     {leaving && <ConfirmDialog title="Leave Order Entry"
       message={`${unsaved} order ${unsaved === 1 ? 'line is' : 'lines are'} not saved. Leave and discard ${unsaved === 1 ? 'it' : 'them'}? To keep ${unsaved === 1 ? 'it' : 'them'}, select Stay, then Save Order or Save As Draft.`}
       confirmLabel="Leave" busyLabel="Leaving…" cancelLabel="Stay" onClose={() => setLeaving(null)}

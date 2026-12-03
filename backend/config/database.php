@@ -97,6 +97,9 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // The app writes UTC times without an offset, so the session must be UTC too. Otherwise a server set to
+            // Philippine time stores every time eight hours early.
+            'timezone' => 'UTC',
         ],
 
         'sqlsrv' => [

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CircleCheck, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, ScanLine,
+  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, NotebookPen, ScanLine,
   Search, UserCog, UserRound, UsersRound,
 } from 'lucide-react'
 import {
@@ -335,22 +335,33 @@ const exportRow = (admission) => [
   admission.admission_type, formatAmount(admission.balance_amount),
 ]
 
+/** Whether the patient is still waiting to be received on the ward or already admitted, with any discharge step beneath. */
+function PatientStatus({ admission }) {
+  const inCare = admission.status === IN_CARE
+  const [label, tone, detail] = admission.status === READY ? ['Waiting', 'is-ready', 'Not yet received']
+    : inCare && admission.discharge_status === 'marked' ? ['Admitted', 'is-marked', 'Marked for Discharge']
+      : inCare && admission.discharge_status === 'advised' ? ['Admitted', 'is-advised', 'Advised to Discharge']
+        : inCare ? ['Admitted', 'is-care', '']
+          : admission.status === DISCHARGED ? ['Discharged', 'is-discharged', '']
+            : [statusText(admission), '', '']
+  return <span className="patient-status"><span className={`status-pill ${tone}`}>{label}</span>{detail && <small>{detail}</small>}</span>
+}
+
 function PatientRow({ admission, open, print, onOpenOrders }) {
   const name = admission.patient_name
   return <tr>
     <td className="photo-cell"><span className="patient-photo" aria-hidden="true"><UserRound /></span></td>
     <td className="details-cell">
       <strong className="details-name">{name}</strong>
-      <span className="details-line"><b>{admission.patient_number}</b>{admission.consultant ? ` | ${admission.consultant}` : ''} | {statusText(admission)}
-        {admission.patient_classification ? ` | ${admission.patient_classification}` : ''}
-        {admission.discharge_status === 'advised' && admission.status === IN_CARE ? ' | Advice Discharge' : ''}</span>
+      <span className="details-line"><b>{admission.patient_number}</b></span>
       <span className="details-admission">{admission.admission_number}</span>
+      <span className="details-doctor">{[
+        admission.consultant, statusText(admission), admission.patient_classification,
+        admission.discharge_status === 'advised' && admission.status === IN_CARE && 'Advice Discharge',
+      ].filter(Boolean).join(' | ')}</span>
       <span className="details-location">{wardBed(admission)}</span>
-      <span className="details-icons">
-        <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, open, print)} />
-        <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, open, onOpenOrders)} />
-      </span>
     </td>
+    <td className="status-cell"><PatientStatus admission={admission} /></td>
     <td>{admission.sponsor ?? '—'}</td>
     <td>{admission.consultant ?? '—'}</td>
     <td className="reason-cell">{admission.reason_for_admission ?? '—'}</td>
@@ -361,7 +372,11 @@ function PatientRow({ admission, open, print, onOpenOrders }) {
     <td className="icon-cell"><button type="button" className="column-icon" title="RAD" aria-label={`Radiology orders for ${name}`}
       onClick={() => open('rad', admission)}><ScanLine aria-hidden="true" /></button></td>
     <td className="icon-cell"><button type="button" className="column-icon" title="Nursing Advice" aria-label={`Nursing advice for ${name}`}
-      onClick={() => open('nursing', admission)}><CircleCheck aria-hidden="true" /></button></td>
+      onClick={() => open('nursing', admission)}><NotebookPen aria-hidden="true" /></button></td>
+    <td className="actions-cell"><span className="details-icons">
+      <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, open, print)} />
+      <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, open, onOpenOrders)} />
+    </span></td>
   </tr>
 }
 
@@ -455,6 +470,7 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
                   Patient Details <SortIcon aria-hidden="true" />
                 </button>
               </th>
+              <th scope="col">Status</th>
               <th scope="col">Sponsor</th>
               <th scope="col">Consultant</th>
               <th scope="col">Reason For Admission</th>
@@ -463,6 +479,7 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
               <th scope="col">LAB</th>
               <th scope="col">RAD</th>
               <th scope="col">Nursing Advice</th>
+              <th scope="col">Actions</th>
             </tr></thead>
             <tbody>{visible.map((admission) => <PatientRow key={admission.id} admission={admission} open={open} print={print}
               onOpenOrders={onOpenOrders} />)}</tbody>

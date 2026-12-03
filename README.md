@@ -10,12 +10,14 @@ An inpatient app for employee sign-in, admission requests, admissions, patient r
 
 The demo uses synthetic staff, patients, admissions, beds, catalogs, and discharge reference data.
 
-The **Inpatient** screen has six module tiles: Admission Request, Admission, Discharge, Transfer, Nursing WorkBench (Patient List and Ward List), and Discharged Patients. The manual's screens also show menu items and buttons that IP/Wards does not provide. These stay visible but disabled, and pointing at one shows **Not available in IP/Wards**. See [Not in IP/Wards](#not-in-ipwards).
+The **Inpatient** screen has six module tiles: Admission Request, Admission, Discharge, Transfer, Nursing WorkBench, and Discharged Patients. Pointing at or selecting **Nursing WorkBench** shows Patient List and Ward List. The manual's screens also show menu items and buttons that IP/Wards does not provide. These stay visible but disabled, and pointing at one shows **Not available in IP/Wards**. See [Not in IP/Wards](#not-in-ipwards).
+
+**Layout.** The look follows the dashboard references in `UI References`, in the IP/Wards colors. A navy menu on the left shows only **Inpatient** after login. Once Inpatient is open, it also lists the Nursing WorkBench lists and each Inpatient module. Select **IP/Wards** at the top of the menu to return Home. **Hide menu labels** narrows it to icons. On screens narrower than 1025 px it opens from the menu button at the top left. The white top bar shows the page title over its breadcrumbs, the **Ward** choice on module pages, the header links as round icons, and your name menu.
 
 | Module | Implemented workflow |
 | --- | --- |
-| 01 Employee login and ward access | Log in with your employee ID and password. **Home** shows the **Inpatient** module. The name menu at the top right lists your wards and has **Logout**. Every admission and order request checks the staff member’s ward assignment. |
-| 02 Nursing WorkBench and Patient List | Point at or select **Nursing WorkBench** to show **Patient List** and **Ward List**. Patient List opens with **Search Criteria** set to Patient Status **Under IP Care**, Active Patients **Active**, and every Service Center. The yellow **Search** button hides or shows it. Search by Patient Status, Active Patients, Service Center, Patient Name, Patient No, Admission No, Bed, or Consultant, and add rows with **+** or remove them with **−**. You can save a search by name and reopen it. **Quick search** filters the list on screen, and **PDF** and **Excel** export it. The list shows each admission’s **Sponsor** (`Cash` unless billing sets another) and **Bal. Amt**. The **Nursing Advice** icon lists the doctor’s instructions to the nurses, newest first. While the patient is under IP care, choose the consultant, enter the advice, and select **Save**. **Ward List** shows each assigned ward’s occupied and vacant beds and the number of patients under IP care. Select a count to open those patients. |
+| 01 Employee login and ward access | Log in with your employee ID and password. **Home** shows the **Inpatient** module. The name menu (your initials) at the top right lists your wards and has **Logout**. Every admission and order request checks the staff member’s ward assignment. |
+| 02 Nursing WorkBench and Patient List | Point at or select the **Nursing WorkBench** tile, then choose **Patient List** or **Ward List**. Patient List opens with **Search Criteria** set to Patient Status **Under IP Care**, Active Patients **Active**, and every Service Center. The yellow **Search** button hides or shows it. Search by Patient Status, Active Patients, Service Center, Patient Name, Patient No, Admission No, Bed, or Consultant, and add rows with **+** or remove them with **−**. You can save a search by name and reopen it. **Quick search** filters the list on screen, and **PDF** and **Excel** export it. The list shows each admission’s **Sponsor** (`Cash` unless billing sets another) and **Bal. Amt**. The **Nursing Advice** icon (a notebook) lists the doctor’s instructions to the nurses, newest first. While the patient is under IP care, choose the consultant, enter the advice, and select **Save**. **Ward List** shows each assigned ward’s occupied and vacant beds and the number of patients under IP care. Select a count to open those patients. |
 | 03 Receive Patient | **Administrator → Receive Patient** shows the payment type (`Default`), the received date in Philippine time, and the billing type (`Default ( Post-Billing )`). **Save** moves the admission to **Under IP Care** and records the staff member. **Visitor Pass**, **Print Admission Face Sheet**, and **Patient Wrist Band** print from the browser. |
 | 04 Clinical Orders | **Clinical → Orders** opens **Computerized Physician Order Entry** for a patient under IP care. The patient banner follows the manual: MRNO, Name, Sex, Age, Phone, Religion; Location, Consultant, Admitting Doctor, Current Visit, Visit No; Admit On, Patient Condition, Occupation, Weight, Account Balance, Patient Category, Patient Classification (PAY or SERVICE), and **Remarks** (the admission request’s remarks); and Waiver Flag Applicable. Choose the **Consulting Doctor** and add items on the **Diagnostic Tests**, **Pharmacy**, and **Medical Supplies** tabs. **Save Order** saves every tab at once. The **Nursing Advice** tab lists the advice and has its own **Save Nursing Advice**, the same as the Patient List’s Nursing Advice icon. **Save As Draft** keeps unsaved lines on the server for you, and **Save as order set** keeps them for reuse on the **Orderset** tab. Saved orders appear under **Previous Orders**, **Clinical → Service and Drug Orders List**, and the **LAB** and **RAD** columns. Repeated submissions with the same request key and items return the original order. |
 | 05 Diagnostic Test Orders | Select **New Orders**, narrow the list by **Department**, **Service Center**, or **Service Name**, and select **Search**. Checks stay across searches, and the line beside **Add Service** names every checked service. The **▼** and **▲** buttons show or hide the service list. **Add Service** adds the checked services to the grid. |
@@ -37,7 +39,7 @@ The **Inpatient** screen has six module tiles: Admission Request, Admission, Dis
 - the receiving ward, to receive or decline a transfer;
 - the admission’s ward, for orders, nursing advice, and discharge.
 
-**Dates.** Admission, received, and discharge dates are entered in Philippine time. They cannot be in the future, and they cannot be earlier than the admission request or the admission. Order start dates and the expected date of discharge also cannot be earlier than the admission.
+**Dates.** Admission, received, and discharge dates are entered in Philippine time. They cannot be in the future, and they cannot be earlier than the admission request or the admission. Order start dates and the expected date of discharge also cannot be earlier than the admission. The app stores times in UTC and sets the PostgreSQL session to UTC (`config/database.php`), so times are correct whatever time zone the database server uses.
 
 **Repeated saves.** A repeated save of an admission request, admission, order, nursing advice, transfer, or discharge returns the saved record instead of creating a second one, for example a retry after a lost connection.
 
@@ -84,16 +86,34 @@ npm run dev -- --host 127.0.0.1
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Use the frontend URL for both sign-in and ward work. Vite proxies `/api` to Laravel so the browser can use one origin for the session and CSRF cookies. If the login screen shows **Retry connection**, start the Laravel API, then select it.
 
-| Employee ID | Demo password | Assigned ward |
+| Employee ID | Demo password | Home ward |
 | --- | --- | --- |
 | `WARD001` | `ward-demo-2026` | Medical Ward |
 | `WARD002` | `ward-demo-2026` | Surgical Ward |
+| `WARD003` | `ward-demo-2026` | Pediatric Ward |
+| `WARD004` | `ward-demo-2026` | OB-Gyne Ward |
+| `WARD005` | `ward-demo-2026` | Intensive Care Unit |
+| `WARD006` | `ward-demo-2026` | Private Ward |
+
+Every demo account is assigned every ward, including the 20 extra service centers below, so each one's **Ward List** shows all 26 wards. The home ward is where that account received its demo patients.
 
 The seed also adds:
 
+- two admissions in each ward, one **Ready For Admission** and one **Under IP Care** (`ADM-260001` to `ADM-260014`, with two more in Medical Ward);
+- 20 more service centers, each with vacant beds coded from the ward code (for example `CARD-01`): Cardiology Ward, Coronary Care Unit, Neurology Ward, Stroke Unit, Orthopedic Ward, Oncology Ward, Nephrology Ward, Pulmonary Ward, Gastroenterology Ward, Urology Ward, ENT Ward, Ophthalmology Ward, Geriatric Ward, Psychiatry Ward, Isolation Ward, Burn Unit, Neonatal Intensive Care Unit, Pediatric Intensive Care Unit, Surgical Intensive Care Unit, and Step-Down Unit;
 - six registered patients without an admission (`PT-260101` to `PT-260106`);
-- beds `M-01` to `M-08` in Medical Ward and `S-01` to `S-08` in Surgical Ward;
-- one pending admission request for each ward (`AR-DEMO-01` and `AR-DEMO-02`).
+- beds in each ward:
+
+    | Ward | Beds |
+    | --- | --- |
+    | Medical Ward | `M-01` to `M-08` |
+    | Surgical Ward | `S-01` to `S-08` |
+    | Pediatric Ward | `P-01` to `P-08` |
+    | OB-Gyne Ward | `O-01` to `O-08` |
+    | Intensive Care Unit | `I-01` to `I-06` |
+    | Private Ward | `V-01` to `V-06` |
+
+- one pending admission request each for Medical Ward and Surgical Ward (`AR-DEMO-01` and `AR-DEMO-02`).
 
 To update an existing database, run `php artisan migrate`, then run `php artisan db:seed` again. The migrations add the order entry details, the expected discharge date and PhilHealth confirmation, order drafts, the Patient List’s Sponsor, Bal. Amt, and nursing advice, the order entry banner’s patient details and drug item names, and each drug’s form, strength, usual route, and stock per store, and the route on each ordered drug. The seeders do not duplicate records that already exist.
 
@@ -101,10 +121,10 @@ To update an existing database, run `php artisan migrate`, then run `php artisan
 
 ### Find and receive an admission
 
-1. Log in with your employee ID and password. On **Home**, select **Inpatient**. Point at **Nursing WorkBench** and choose **Patient List**. To start from one ward, choose **Ward List** instead and select a count or **Patient List** on that ward’s row.
+1. Log in with your employee ID and password. On **Home**, select **Inpatient**. Point at or select the **Nursing WorkBench** tile, then choose **Patient List**. To start from one ward, choose **Ward List** instead and select a count or **Patient List** on that ward’s row.
 2. In **Search Criteria**, set **Patient Status** to **Ready For Admission**, and choose a **Service Center** if needed. Add rows with **+** to narrow by name, number, bed, or consultant, then select **Search**. **Clear** restores the default criteria: active patients under IP care in all your wards.
 3. To reuse the criteria later, enter a name under **Save Search as** and select **Save**. Next time, choose it under **Saved Searches** and select **Go**, or select **Delete** to remove it.
-4. In the patient’s **Patient Details** cell, select the **Administrator** icon, then **Receive Patient**. Check **Payment Type**, **Received Date** (Philippine time), and **Billing Type**, then select **Save**. The patient now shows **Under IP Care**. Select **Visitor Pass** to print a pass, or **Close**. Opening **Receive Patient** again shows the saved receipt.
+4. Waiting patients show **Waiting** (not yet received) in the **Status** column. In the patient’s **Actions** column, next to **Nursing Advice**, select the **Administrator** icon, then **Receive Patient**. Check **Payment Type**, **Received Date** (Philippine time), and **Billing Type**, then select **Save**. The patient now shows **Admitted**. Select **Visitor Pass** to print a pass, or **Close**. Opening **Receive Patient** again shows the saved receipt.
 
 ### Place orders
 
@@ -148,7 +168,7 @@ To update an existing database, run `php artisan migrate`, then run `php artisan
 
 These items appear on the manual’s screens and stay disabled here:
 
-- **Header:** Tasks, Alerts, Quick Links, Settings, and Dashboard.
+- **Header:** Tasks, Alerts, Quick Links, Settings, and Dashboard (the round icons in the top bar, or **More** in the menu on narrow screens).
 - **Inpatient menu:** Reports, Mis, Masters, and Transactions.
 - **Administrator menu:** Surgery Request, Ambulance Booking, Blood Request, Report Patient, Modify Admission, Bills List, Patient Demographics, and Patient Forms.
 - **Clinical menu:** every item except Orders, Advice Discharge, Mark for Discharge, and Service and Drug Orders List.

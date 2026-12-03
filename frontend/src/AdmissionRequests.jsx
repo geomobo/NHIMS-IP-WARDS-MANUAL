@@ -3,7 +3,7 @@ import { BedSingle, ClipboardPlus, Plus, Search, UserPlus } from 'lucide-react'
 import { api } from './api'
 import {
   AdmissionContext, ConfirmDialog, FilterTabs, LoadError, Loading, Modal, PatientCell, Pill, RecordDetails, SearchBar,
-  TableFooter, formatDateTime, initials, manilaInput, newRequestKey, useAction, useResource,
+  READY, TableFooter, formatDateTime, initials, manilaInput, newRequestKey, useAction, useResource,
 } from './ui.jsx'
 
 const requestStatuses = {
@@ -284,7 +284,7 @@ function AdmitDialog({ request, ward, onClose, onAdmitted, onOpenPatientList }) 
     </div>
     <div className="dialog-footer">
       <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button>
-      <button className="btn btn-primary" type="button" onClick={onOpenPatientList} autoFocus>Open Patient List</button>
+      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(READY)} autoFocus>Open Patient List</button>
     </div>
   </Modal>
 
@@ -319,17 +319,58 @@ function AdmitDialog({ request, ward, onClose, onAdmitted, onOpenPatientList }) 
   </Modal>
 }
 
+/** One label-and-value cell of the bed patient table. */
+function BedField({ label, value, span }) {
+  return <td colSpan={span}><span className="bed-field-label">{label}</span><span className="bed-field-value">{value || '—'}</span></td>
+}
+
+/** The patient in an occupied bed, opened from the bed board: details in a table of four columns and three rows. */
+function BedPatientDialog({ admission, onClose, onOpenPatientList }) {
+  return <Modal title={`Bed ${admission.bed}`} onClose={onClose}>
+    <div className="dialog-body">
+      <AdmissionContext admission={admission} />
+      <table className="bed-patient-table">
+        <caption className="visually-hidden">Patient details</caption>
+        <tbody>
+          <tr>
+            <BedField label="Patient No." value={admission.patient_number} />
+            <BedField label="Admission No." value={admission.admission_number} />
+            <BedField label="Consultant" value={admission.consultant} />
+            <BedField label="Admitted" value={formatDateTime(admission.admitted_at)} />
+          </tr>
+          <tr>
+            <BedField label="Admission Type" value={admission.admission_type} />
+            <BedField label="Sponsor" value={admission.sponsor} />
+            <BedField label="Patient Classification" value={admission.patient_classification} />
+            <BedField label="Patient Condition" value={admission.patient_condition} />
+          </tr>
+          <tr><BedField label="Reason for Admission" value={admission.reason_for_admission} span={4} /></tr>
+        </tbody>
+      </table>
+    </div>
+    <div className="dialog-footer">
+      <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button>
+      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(admission.status)} autoFocus>Open Patient List</button>
+    </div>
+  </Modal>
+}
+
 export function AdmissionPage({ ward, onNotice, onOpenPatientList }) {
   const [search, setSearch] = useState('')
   const [admitting, setAdmitting] = useState(null)
   const list = useResource(requestsPath(ward.id, 'pending', search))
   const beds = useResource(`/wards/${ward.id}/beds`)
+  // The ward's active admissions, to show who is in an occupied bed.
+  const occupants = useResource(`/wards/${ward.id}/admissions`)
+  const [viewing, setViewing] = useState(null)
+  const inBed = new Map((occupants.data?.admissions ?? []).filter((admission) => admission.bed).map((admission) => [admission.bed, admission]))
   const requests = list.data?.requests
   const vacant = beds.data?.beds.filter((bed) => !bed.occupied).length
 
   function refresh() {
     list.reload()
     beds.reload()
+    occupants.reload()
   }
 
   return <>
@@ -367,10 +408,16 @@ export function AdmissionPage({ ward, onNotice, onOpenPatientList }) {
         : !beds.data ? <Loading>Loading beds…</Loading>
           : !beds.data.beds.length ? <p className="empty-state">No beds are set up for this ward.</p>
             : <ul className="bed-board" aria-label={`Beds in ${ward.name}`}>{beds.data.beds.map((bed) =>
-              <li key={bed.code} className={`bed-chip ${bed.occupied ? 'is-occupied' : 'is-vacant'}`}>
-                <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>{bed.occupied ? 'Occupied' : 'Vacant'}</span>
-              </li>)}</ul>}
+              <li key={bed.code}>{bed.occupied && inBed.has(bed.code)
+                ? <button type="button" className="bed-chip is-occupied" aria-label={`Bed ${bed.code}, occupied by ${inBed.get(bed.code).patient_name}`}
+                  onClick={() => setViewing(inBed.get(bed.code))}>
+                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>Occupied</span>
+                </button>
+                : <span className={`bed-chip ${bed.occupied ? 'is-occupied' : 'is-vacant'}`}>
+                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>{bed.occupied ? 'Occupied' : 'Vacant'}</span>
+                </span>}</li>)}</ul>}
     </section>
+    {viewing && <BedPatientDialog admission={viewing} onClose={() => setViewing(null)} onOpenPatientList={onOpenPatientList} />}
     {admitting && <AdmitDialog request={admitting} ward={ward} onOpenPatientList={onOpenPatientList}
       onClose={() => {
         setAdmitting(null)

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, ChevronDown, ChevronsDown, ChevronsRight, ChevronsUp, Droplets, FileStack, FlaskConical, NotebookPen, Package, Pill, Plus, Search, Syringe, UserRound, Utensils, X,
+  Check, ChevronDown, ChevronLeft, ChevronsDown, ChevronsRight, ChevronsUp, Droplets, FileStack, FlaskConical, MessageSquareText, NotebookPen, Package, Pill, Plus, Search, Syringe, UserRound, Utensils, X,
 } from 'lucide-react'
 import { api } from './api'
 import {
@@ -163,50 +163,57 @@ function countLabel(count, noun) {
 
 const shown = (value) => (value === null || value === undefined || value === '' ? '—' : value)
 
-/** The patient banner of the order entry screen, in the rows NHIMS shows. */
+/**
+ * The patient card of the order entry screen: who the patient is at the top, then every field of the NHIMS
+ * banner as a label over its value.
+ */
 function CpoeHeader({ admission }) {
   const [remarksOpen, setRemarksOpen] = useState(false)
   const days = daysSince(admission.admitted_at)
   const field = (label, value, className) => <div className={className}><dt>{label}</dt><dd>{shown(value)}</dd></div>
+  const age = admission.birth_date ? ageText(admission.birth_date) : null
   return <section className="cpoe-patient" aria-label="Patient">
-    <span className="patient-photo is-large" aria-hidden="true"><UserRound /></span>
-    <div className="cpoe-patient-rows">
-      <dl>
-        {field('MRNO', admission.patient_number)}
-        {field('Name', admission.patient_name)}
-        {field('Sex', admission.sex)}
-        {field('Age', admission.birth_date ? ageText(admission.birth_date) : null)}
-        {field('Phone', admission.phone)}
-        {field('Religion', admission.religion)}
-      </dl>
-      <dl>
-        {field('Location', wardBed(admission))}
-        {field('Consultant', admission.consultant)}
-        {field('Admitting Doctor', admission.admitting_doctor)}
-        {field('Current Visit', `In-Patient (${statusText(admission)})`)}
-        {field('Visit No', visitLabel(admission.visit_number))}
-      </dl>
-      <dl>
-        {field('Admit On', `${formatDateTime(admission.admitted_at)} (${countLabel(days, 'day')} in IP Care)`)}
-        {field('Patient Condition', admission.patient_condition)}
-        {field('Occupation', admission.occupation)}
-        {field('Weight', admission.weight_kg ? `${Number(admission.weight_kg)} kg` : null)}
-        {field('Account Balance', formatAmount(admission.balance_amount))}
-        {field('Patient Category', admission.patient_category)}
-        {field('Patient Classification', admission.patient_classification)}
-        <div><dt className="visually-hidden">Remarks</dt><dd>
-          <button type="button" className="cpoe-link" aria-haspopup="dialog" aria-label="View remarks" onClick={() => setRemarksOpen(true)}>
-            Remarks
-          </button>
-        </dd></div>
-      </dl>
-      <dl>
-        {field('Waiver Flag Applicable', admission.waiver_flag ? 'Yes' : 'No')}
-        {field('Admission No', admission.admission_number)}
-        {field('Admission Type', admission.admission_type)}
-        {field('Reason For Admission', admission.reason_for_admission, 'is-wide')}
-      </dl>
+    <div className="cpoe-patient-head">
+      <span className="patient-photo is-large" aria-hidden="true"><UserRound /></span>
+      <div className="cpoe-patient-id">
+        <h2 className="cpoe-patient-name">{admission.patient_name}</h2>
+        <dl className="cpoe-patient-meta">
+          {field('MRNO', admission.patient_number)}
+          {field('Sex', admission.sex)}
+          {field('Age', age)}
+        </dl>
+        <p className="cpoe-patient-tags">
+          <span className="status-pill is-care">{statusText(admission)}</span>
+          <span className="cpoe-location">{wardBed(admission)}</span>
+        </p>
+      </div>
+      <div className="cpoe-patient-actions">
+        <button type="button" className="btn btn-secondary" aria-haspopup="dialog" aria-label="View remarks" onClick={() => setRemarksOpen(true)}>
+          <MessageSquareText aria-hidden="true" /> Remarks
+        </button>
+        <label className="cpoe-external" title={NOT_AVAILABLE}><input type="checkbox" disabled /> External Patient</label>
+      </div>
     </div>
+    <dl className="cpoe-patient-grid">
+      {field('Phone', admission.phone)}
+      {field('Religion', admission.religion)}
+      {field('Location', wardBed(admission))}
+      {field('Consultant', admission.consultant)}
+      {field('Admitting Doctor', admission.admitting_doctor)}
+      {field('Current Visit', `In-Patient (${statusText(admission)})`)}
+      {field('Visit No', visitLabel(admission.visit_number))}
+      {field('Admit On', `${formatDateTime(admission.admitted_at)} (${countLabel(days, 'day')} in IP Care)`)}
+      {field('Patient Condition', admission.patient_condition)}
+      {field('Occupation', admission.occupation)}
+      {field('Weight', admission.weight_kg ? `${Number(admission.weight_kg)} kg` : null)}
+      {field('Account Balance', formatAmount(admission.balance_amount))}
+      {field('Patient Category', admission.patient_category)}
+      {field('Patient Classification', admission.patient_classification)}
+      {field('Waiver Flag Applicable', admission.waiver_flag ? 'Yes' : 'No')}
+      {field('Admission No', admission.admission_number)}
+      {field('Admission Type', admission.admission_type, 'is-wide')}
+      {field('Reason For Admission', admission.reason_for_admission, 'is-wide')}
+    </dl>
     {remarksOpen && <Modal title="Remarks" onClose={() => setRemarksOpen(false)} className="dialog-nhims">
       <div className="dialog-body"><p className="remarks-text">{admission.admission_remarks || 'No remarks on this admission.'}</p></div>
       <div className="dialog-footer nhims-actions">
@@ -851,6 +858,8 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
   } else {
     const previous = (type) => () => setDialog({ kind: 'previous', type })
     body = <>
+      <div className="cpoe-card-head">
+        <h2 className="section-title">Orders</h2>
       <div className="cpoe-controls">
         <label>Consulting Doctor<span className="required-mark" aria-hidden="true">*</span>
           <select className="field-control" value={consultingDoctor} disabled={busy} aria-required="true" onChange={(event) => setDoctor(event.target.value)}>
@@ -861,6 +870,7 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
         <label title={NOT_AVAILABLE}>Tariff Group
           <select className="field-control" disabled><option>-- Select --</option></select>
         </label>
+      </div>
       </div>
       {draft && draftHandled !== draft.updated_at && <div className="alert is-info draft-banner" role="status">
         <span>You saved a draft for this patient on {formatDateTime(draft.updated_at)}.</span>
@@ -896,9 +906,11 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
           <NursingAdvicePanel admission={current} physicianId={consultingDoctor} />
         </div>}
       </div>
+      <div className="cpoe-footer">
       <label className="cpoe-remarks">Remarks
         <textarea className="field-control" rows={2} maxLength={500} value={remarks} disabled={busy} onChange={(event) => setRemarks(event.target.value)} />
       </label>
+      <div className="cpoe-footer-side">
       {feedback && <div className={`alert ${feedback.tone === 'success' ? 'is-success' : ''}`} role={feedback.tone === 'error' ? 'alert' : 'status'}>
         {feedback.message}
       </div>}
@@ -910,18 +922,19 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
         <span className="cpoe-pending" role="status">{pendingCount
           ? `${countLabel(pendingCount, 'line')} not saved yet` : 'Add items on an order tab, then select Save Order.'}</span>
       </div>
+      </div>
+      </div>
     </>
   }
 
   return <>
     <section className="cpoe" aria-labelledby="cpoe-title">
-      <div className="cpoe-titlebar">
-        <h1 id="cpoe-title">Computerized Physician Order Entry</h1>
-        <label className="cpoe-external" title={NOT_AVAILABLE}><input type="checkbox" disabled /> External Patient</label>
-      </div>
+      {/* The top bar shows the screen name; the heading stays for screen readers. */}
+      <h1 id="cpoe-title" className="visually-hidden">Computerized Physician Order Entry</h1>
+      <div className="cpoe-back"><button type="button" className="btn btn-quiet" disabled={busy} onClick={onBack}>
+        <ChevronLeft aria-hidden="true" /> Back To Patient List</button></div>
       <CpoeHeader admission={current} />
-      {body}
-      <div className="cpoe-back"><button type="button" className="btn btn-secondary" disabled={busy} onClick={onBack}>Back To Patient List</button></div>
+      <div className="cpoe-card">{body}</div>
     </section>
     {dialog?.kind === 'previous' && <OrdersListDialog admission={current} orders={data?.orders}
       types={dialog.type ? [dialog.type] : undefined} title={dialog.type ? `Previous Orders · ${orderTypeLabels[dialog.type]}` : undefined}

@@ -11,6 +11,33 @@ use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
+    /**
+     * The extra demo service centers: ward code => [name, number of beds]. Each bed's code is the ward code and a
+     * two-digit number, for example CARD-01.
+     */
+    public const SERVICE_CENTERS = [
+        'CARD' => ['Cardiology Ward', 8],
+        'CCU' => ['Coronary Care Unit', 6],
+        'NEURO' => ['Neurology Ward', 8],
+        'STROKE' => ['Stroke Unit', 6],
+        'ORTHO' => ['Orthopedic Ward', 8],
+        'ONCO' => ['Oncology Ward', 8],
+        'NEPH' => ['Nephrology Ward', 6],
+        'PULMO' => ['Pulmonary Ward', 8],
+        'GI' => ['Gastroenterology Ward', 6],
+        'URO' => ['Urology Ward', 6],
+        'ENT' => ['ENT Ward', 6],
+        'OPHTHA' => ['Ophthalmology Ward', 6],
+        'GERI' => ['Geriatric Ward', 8],
+        'PSYCH' => ['Psychiatry Ward', 8],
+        'ISO' => ['Isolation Ward', 6],
+        'BURN' => ['Burn Unit', 6],
+        'NICU' => ['Neonatal Intensive Care Unit', 10],
+        'PICU' => ['Pediatric Intensive Care Unit', 6],
+        'SICU' => ['Surgical Intensive Care Unit', 6],
+        'SDU' => ['Step-Down Unit', 8],
+    ];
+
     public function run(): void
     {
         if (! app()->environment(['local', 'testing'])) {
@@ -32,6 +59,38 @@ class DatabaseSeeder extends Seeder
             $this->admission('005', 'Lucia Mendoza', $surgicalWard, 'S-01', '2026-12-02T01:10:00Z', sponsor: 'PhilHealth');
             $this->admission('006', 'Rafael Aquino', $surgicalWard, 'S-02', '2026-12-02T00:25:00Z', $surgicalStaff,
                 sponsor: 'HMO', balance: '860.00');
+
+            $pediatricWard = $this->ward('PED', 'Pediatric Ward');
+            $obWard = $this->ward('OB', 'OB-Gyne Ward');
+            $icuWard = $this->ward('ICU', 'Intensive Care Unit');
+            $privateWard = $this->ward('PVT', 'Private Ward');
+            $pediatricStaff = $this->staff('WARD003', 'Liza Manalo', $pediatricWard);
+            $obStaff = $this->staff('WARD004', 'Grace Villanueva', $obWard);
+            $icuStaff = $this->staff('WARD005', 'Mark Dizon', $icuWard);
+            $privateStaff = $this->staff('WARD006', 'Joy Ramirez', $privateWard);
+
+            $this->admission('007', 'Sofia Del Rosario', $pediatricWard, 'P-01', '2026-12-02T01:35:00Z');
+            $this->admission('008', 'Nathan Castillo', $pediatricWard, 'P-02', '2026-12-01T22:50:00Z', $pediatricStaff,
+                sponsor: 'PhilHealth', balance: '540.00');
+            $this->admission('009', 'Andrea Gomez', $obWard, 'O-01', '2026-12-02T00:55:00Z');
+            $this->admission('010', 'Patricia Lopez', $obWard, 'O-02', '2026-12-01T21:30:00Z', $obStaff,
+                sponsor: 'PhilHealth', balance: '2150.00');
+            $this->admission('011', 'Roberto Santiago', $icuWard, 'I-01', '2026-12-02T00:05:00Z');
+            $this->admission('012', 'Ernesto Valdez', $icuWard, 'I-02', '2026-12-01T20:15:00Z', $icuStaff,
+                sponsor: 'HMO', balance: '18420.75');
+            $this->admission('013', 'Victoria Chua', $privateWard, 'V-01', '2026-12-02T01:50:00Z', sponsor: 'HMO');
+            $this->admission('014', 'Benjamin Tan', $privateWard, 'V-02', '2026-12-01T23:05:00Z', $privateStaff,
+                balance: '6900.00');
+
+            foreach (self::SERVICE_CENTERS as $code => [$name]) {
+                $this->ward($code, $name);
+            }
+
+            // Every demo staff member is assigned every ward, so each one's Ward List shows them all.
+            $allWards = DB::table('wards')->pluck('id')->all();
+            foreach ([$medicalStaff, $surgicalStaff, $pediatricStaff, $obStaff, $icuStaff, $privateStaff] as $user) {
+                $user->wards()->syncWithoutDetaching($allWards);
+            }
 
             $this->catalog();
             $this->call(DischargeReferenceSeeder::class);
