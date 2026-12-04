@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, NotebookPen, ScanLine,
+  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, DoorOpen, FileSpreadsheet, FileText, HousePlus, Menu, Microscope, NotebookPen, ScanLine,
   Search, UserCog, UserRound, UsersRound,
 } from 'lucide-react'
 import {
@@ -347,6 +347,70 @@ function PatientStatus({ admission }) {
   return <span className="patient-status"><span className={`status-pill ${tone}`}>{label}</span>{detail && <small>{detail}</small>}</span>
 }
 
+function RowActionPopover({ admission, open, print, onOpenOrders }) {
+  const [position, setPosition] = useState(null)
+  const button = useRef(null)
+  const panel = useRef(null)
+  const name = admission.patient_name
+  const isOpen = position !== null
+
+  function show() {
+    const rect = button.current.getBoundingClientRect()
+    const width = 260
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 64)
+    setPosition({ top, left })
+  }
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+    const close = (event) => {
+      if (button.current?.contains(event.target) || panel.current?.contains(event.target)) return
+      if (event.target?.closest?.('.icon-menu')) return
+      setPosition(null)
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') setPosition(null)
+    }
+    const onScroll = () => setPosition(null)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', onScroll)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [isOpen])
+
+  const trigger = (kind) => {
+    setPosition(null)
+    open(kind, admission)
+  }
+
+  return <>
+    <button ref={button} type="button" className="column-icon" title="Actions" aria-haspopup="true" aria-expanded={isOpen}
+      aria-label={`Actions for ${name}`} onClick={() => (isOpen ? setPosition(null) : show())}>
+      <Menu aria-hidden="true" />
+    </button>
+    {isOpen && createPortal(<div ref={panel} className="icon-menu" role="group" aria-label={`Actions for ${name}`}
+      style={{ ...position, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', width: 'auto', minWidth: 0 }}>
+      <button type="button" className="column-icon" title="LAB" aria-label={`Laboratory orders for ${name}`}
+        onClick={() => trigger('lab')}><Microscope aria-hidden="true" /></button>
+      <button type="button" className="column-icon" title="RAD" aria-label={`Radiology orders for ${name}`}
+        onClick={() => trigger('rad')}><ScanLine aria-hidden="true" /></button>
+      <button type="button" className="column-icon" title="Nursing Advice" aria-label={`Nursing advice for ${name}`}
+        onClick={() => trigger('nursing')}><NotebookPen aria-hidden="true" /></button>
+      <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, trigger, print)} />
+      <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, trigger, (adm) => { setPosition(null); onOpenOrders(adm) })} />
+      {admission.status === IN_CARE && admission.discharge_status !== 'marked' && (
+        <button type="button" className="column-icon" title="Mark for Discharge" aria-label={`Mark ${name} for discharge`}
+          onClick={() => trigger('mark')}><DoorOpen aria-hidden="true" /></button>
+      )}
+    </div>, document.body)}
+  </>
+}
+
 function PatientRow({ admission, open, print, onOpenOrders }) {
   const name = admission.patient_name
   return <tr>
@@ -367,16 +431,7 @@ function PatientRow({ admission, open, print, onOpenOrders }) {
     <td className="reason-cell">{admission.reason_for_admission ?? '—'}</td>
     <td className="admission-cell"><span>{formatDateTime(admission.admitted_at)}</span><span className="admission-type">{admission.admission_type ?? '—'}</span></td>
     <td className="amount-cell">{formatAmount(admission.balance_amount)}</td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="LAB" aria-label={`Laboratory orders for ${name}`}
-      onClick={() => open('lab', admission)}><Microscope aria-hidden="true" /></button></td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="RAD" aria-label={`Radiology orders for ${name}`}
-      onClick={() => open('rad', admission)}><ScanLine aria-hidden="true" /></button></td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="Nursing Advice" aria-label={`Nursing advice for ${name}`}
-      onClick={() => open('nursing', admission)}><NotebookPen aria-hidden="true" /></button></td>
-    <td className="actions-cell"><span className="details-icons">
-      <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, open, print)} />
-      <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, open, onOpenOrders)} />
-    </span></td>
+    <td className="actions-cell"><RowActionPopover admission={admission} open={open} print={print} onOpenOrders={onOpenOrders} /></td>
   </tr>
 }
 
@@ -434,33 +489,23 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
 
   return <>
     <h1 className="visually-hidden">Patient List</h1>
-    {state.showCriteria && <SearchCriteria rows={state.rows} wards={session.wards} savedSearches={savedSearches}
-      onSavedSearches={setSavedSearches} onNotice={onNotice} onSearch={search} onClear={clear}
-      onRows={(rows) => onState((current) => ({ ...current, rows }))} />}
     <section className="list-panel" aria-labelledby="admitted-patients-title">
       <div className="list-bar">
         <h2 id="admitted-patients-title">Admitted Patients</h2>
         <div className="list-bar-tools">
-          {quickOpen && <input className="quick-search" type="search" aria-label="Quick search this list" placeholder="Name, number, or bed"
-            value={state.quick} maxLength={100} autoFocus onChange={(event) => onState((current) => ({ ...current, quick: event.target.value }))} />}
-          <button type="button" className="list-bar-link" aria-expanded={quickOpen} onClick={() => {
-            if (quickOpen) onState((current) => ({ ...current, quick: '' }))
-            setQuickOpen(!quickOpen)
-          }}>Quick search</button>
+          <div className="quick-search-box" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+            <Search aria-hidden="true" size={16} style={{ position: 'absolute', left: 12, pointerEvents: 'none', color: '#475569' }} />
+            <input className="quick-search" style={{ paddingLeft: 32 }} type="search" aria-label="Search patients" placeholder="Search name, number, or bed"
+              value={state.quick} maxLength={100} onChange={(event) => onState((current) => ({ ...current, quick: event.target.value }))} />
+          </div>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportPdf}><FileText aria-hidden="true" /> PDF</button>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportExcel}><FileSpreadsheet aria-hidden="true" /> Excel</button>
-          <button type="button" className="search-toggle" aria-expanded={state.showCriteria} aria-controls="search-criteria"
-            onClick={() => onState((current) => ({ ...current, showCriteria: !current.showCriteria }))}>
-            <Search aria-hidden="true" /> Search
-          </button>
         </div>
       </div>
       {!list.data ? (list.error ? <LoadError message={list.error} onRetry={list.reload} /> : <Loading>Loading admitted patients…</Loading>)
         : !visible.length ? <div className="empty-state"><UsersRound aria-hidden="true" />
           <p>No admitted patients match the search criteria.</p>
           <p className="empty-criteria">{criteriaSummary(state.applied, session.wards)}{state.quick.trim() ? ` · Quick search “${state.quick.trim()}”` : ''}</p>
-          {!state.showCriteria && <button type="button" className="btn btn-secondary"
-            onClick={() => onState((current) => ({ ...current, showCriteria: true }))}>Show Search Criteria</button>}
         </div>
           : <div className="table-wrap"><table className="nhims-table">
             <thead><tr>
@@ -476,10 +521,7 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
               <th scope="col">Reason For Admission</th>
               <th scope="col">Admission</th>
               <th scope="col">Bal. Amt</th>
-              <th scope="col">LAB</th>
-              <th scope="col">RAD</th>
-              <th scope="col">Nursing Advice</th>
-              <th scope="col">Actions</th>
+              <th scope="col">Action</th>
             </tr></thead>
             <tbody>{visible.map((admission) => <PatientRow key={admission.id} admission={admission} open={open} print={print}
               onOpenOrders={onOpenOrders} />)}</tbody>
