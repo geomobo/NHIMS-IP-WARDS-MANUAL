@@ -69,3 +69,7 @@ button.bed-chip strong { color: var(--nh-indigo-dark); }
 @media (max-width: 520px) {
   .module-search { width: 100%; }
 }
+
+.bed-board {
+  gap: 16px;
+}

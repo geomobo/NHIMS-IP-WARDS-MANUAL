@@ -247,7 +247,11 @@ export function AdmissionRequestPage({ ward, wards, onNotice }) {
       }} />}
     {dialog?.kind === 'details' && <Modal title="Admission Request" onClose={() => setDialog(null)}>
       <div className="dialog-body"><RequestContext request={dialog.request} /><RequestDetails request={dialog.request} /></div>
-      <div className="dialog-footer"><button className="btn btn-primary" type="button" onClick={() => setDialog(null)} autoFocus>Close</button></div>
+      <div className="dialog-footer">
+        <button className="btn btn-secondary" type="button" onClick={() => setDialog(null)} autoFocus>Close</button>
+        {dialog.request.status === 'pending' && <button className="btn btn-primary" type="button"
+          onClick={() => setDialog({ kind: 'cancel', request: dialog.request })}>Cancel Request</button>}
+      </div>
     </Modal>}
     {dialog?.kind === 'cancel' && <ConfirmDialog title="Cancel Admission Request" context={<RequestContext request={dialog.request} />}
       message="Cancel this admission request? The patient will not be admitted from it."
@@ -355,7 +359,7 @@ function BedPatientDialog({ admission, onClose, onOpenPatientList }) {
   </Modal>
 }
 
-export function AdmissionPage({ ward, onNotice, onOpenPatientList }) {
+export function AdmissionPage({ ward, wards = [], onWard, onNotice, onOpenPatientList }) {
   const [search, setSearch] = useState('')
   const [admitting, setAdmitting] = useState(null)
   const list = useResource(requestsPath(ward.id, 'pending', search))
@@ -402,8 +406,16 @@ export function AdmissionPage({ ward, onNotice, onOpenPatientList }) {
       {requests && <TableFooter count={requests.length} noun="pending request" plural="pending requests" limited />}
     </section>
     <section className="panel" aria-labelledby="bed-board-title">
-      <div className="panel-header"><div><h2 className="panel-title" id="bed-board-title">Beds</h2>
-        <p className="panel-description">{beds.data ? `${vacant} of ${beds.data.beds.length} vacant · ${ward.name}` : ward.name}</p></div></div>
+      <div className="panel-header">
+        <div><h2 className="panel-title" id="bed-board-title">Beds</h2>
+          <p className="panel-description">{beds.data ? `${vacant} of ${beds.data.beds.length} vacant · ${ward.name}` : ward.name}</p></div>
+        {wards.length > 1 && onWard && <label className="ward-field">
+          <span className="visually-hidden">Select ward</span>
+          <select className="field-control" aria-label="Select ward for beds" value={String(ward.id)} onChange={(event) => onWard(event.target.value)}>
+            {wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>}
+      </div>
       {beds.error ? <LoadError message={beds.error} onRetry={beds.reload} />
         : !beds.data ? <Loading>Loading beds…</Loading>
           : !beds.data.beds.length ? <p className="empty-state">No beds are set up for this ward.</p>

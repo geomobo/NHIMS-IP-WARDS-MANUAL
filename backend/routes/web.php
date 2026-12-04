@@ -20,6 +20,7 @@ Route::prefix('api')->group(function () {
         Route::post('logout', [SessionController::class, 'destroy']);
         Route::get('patients', [PatientController::class, 'index']);
         Route::get('admissions', [AdmissionController::class, 'search']);
+        Route::get('wards/census', [BedController::class, 'census']);
         Route::get('wards/{ward}/admissions', [AdmissionController::class, 'index'])->whereNumber('ward');
         Route::get('wards/{ward}/beds', [BedController::class, 'index'])->whereNumber('ward');
         Route::get('wards/{ward}/admission-requests', [AdmissionRequestController::class, 'index'])->whereNumber('ward');

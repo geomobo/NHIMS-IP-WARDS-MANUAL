@@ -208,3 +208,34 @@ svg { display: block; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
+
+@media (min-width: 1025px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+
+html,
+body,
+.app-shell {
+  overflow-x: clip;
+  overscroll-behavior: none;
+  max-width: 100%;
+}
+
+.app-main {
+  min-width: 0;
+}
+
+[role="dialog"] {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.table-wrap {
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+}

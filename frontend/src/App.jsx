@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Accessibility, ArrowLeftRight, BedSingle, Building2, ChevronDown, ChevronRight, CircleUserRound, FilePen, HeartPulse,
+  Accessibility, ArrowLeftRight, Building2, ChevronDown, ChevronRight, CircleUserRound, FilePen, HeartPulse,
   History, House, LayoutDashboard, Link2, ListTodo, Lock, LogOut, Menu, MonitorCheck, PanelLeftClose, PanelLeftOpen, Settings,
   TriangleAlert, UsersRound, X,
 } from 'lucide-react'
@@ -92,7 +92,7 @@ function Login({ onLogin, serviceError, onRetry, message }) {
     <section className="login-panel" aria-labelledby="login-title">
       <div className="login-brand">
         <span className="login-mark" aria-hidden="true"><HeartPulse /></span>
-        <h1 id="login-title">IP/Wards</h1>
+        <h1 id="login-title">WARD</h1>
         <p>Inpatient and Ward Management</p>
       </div>
       <form className="login-form" onSubmit={submit}>
@@ -139,17 +139,16 @@ function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage })
     <aside id="app-sidebar" className={`sidebar${open ? ' is-open' : ''}${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-head">
         <button type="button" className="sidebar-brand" onClick={onHome} title="Home">
-          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">IP/Wards</span>
+          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">WARD</span>
         </button>
         <button type="button" className="sidebar-close" aria-label="Close the menu" onClick={onClose}><X aria-hidden="true" /></button>
       </div>
       <nav className="sidebar-nav" aria-label="Main">
-        {/* After login only Inpatient shows; its lists and modules appear once Inpatient is opened. */}
-        <ul>{link('inpatient', 'Inpatient', BedSingle)}</ul>
-        {page !== 'home' && <>
-          <p className="sidebar-section"><span className="sidebar-label">Inpatient Modules</span></p>
-          <ul>{Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}</ul>
-        </>}
+        <ul>
+          {link('patients', 'Patient List', UsersRound)}
+          {link('wards', 'Ward List', Building2)}
+          {Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}
+        </ul>
         {/* On narrow screens the header's links move here, since the top bar has no room for them. */}
         <p className="sidebar-section sidebar-more"><span className="sidebar-label">More</span></p>
         <ul className="sidebar-more">{headerLinks.map(([label, Icon]) => <li key={label}>
@@ -230,7 +229,6 @@ function HomePage({ session, onOpen }) {
     <h2 className="section-title">Modules</h2>
     <ul className="home-modules" aria-label="Modules">
       <li><button type="button" className="home-module" onClick={onOpen}>
-        <span className="home-module-icon" aria-hidden="true"><BedSingle /></span>
         <span className="home-module-text">
           <span className="home-module-label">Inpatient</span>
           <span className="home-module-description">Record administrative and clinical activities</span>
@@ -286,7 +284,6 @@ function WorkbenchTile({ module, onPage }) {
 function InpatientPage({ onPage }) {
   return <div className="inpatient-page">
     <header className="module-banner">
-      <span className="module-banner-icon" aria-hidden="true"><BedSingle /></span>
       <div><h1>Inpatient</h1><p>Record administrative and clinical activities</p></div>
     </header>
     <div className="inpatient-layout">
@@ -311,7 +308,7 @@ export default function App() {
   const [serviceError, setServiceError] = useState('')
   const [loginMessage, setLoginMessage] = useState('')
   const [wardId, setWardId] = useState('')
-  const [page, setPage] = useState('home')
+  const [page, setPage] = useState('patients')
   const [selection, setSelection] = useState(null)
   const [listState, setListState] = useState(() => patientListState())
   const [notice, setNotice] = useState('')
@@ -329,7 +326,7 @@ export default function App() {
     if (!data?.user) return
     setSession(data)
     setWardId(data.wards.length ? String(data.wards[0].id) : '')
-    setPage('home')
+    setPage('patients')
     setSelection(null)
     setListState(patientListState())
     setNotice('')
@@ -363,7 +360,19 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.title = `${title} | IP/Wards`
+    function onPopState(event) {
+      const target = event.state?.page || window.location.hash.slice(1) || 'patients'
+      setMenuOpen(false)
+      setSelection(null)
+      setPage(target)
+      setNotice('')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    document.title = `${title} | WARD`
   }, [title])
 
   useEffect(() => {
@@ -399,6 +408,7 @@ export default function App() {
       if (list) setListState(list)
       setSelection(next === 'orders' ? admission : null)
       setPage(next)
+      if (next !== page) window.history.pushState({ page: next }, '', `#${next}`)
       setNotice('')
       window.scrollTo(0, 0)
     })
@@ -425,7 +435,7 @@ export default function App() {
     })
   }
 
-  if (starting) return <main className="app-loading" role="status">Opening IP/Wards…</main>
+  if (starting) return <main className="app-loading" role="status">Opening WARD…</main>
   if (!session) return <Login onLogin={begin} serviceError={serviceError} onRetry={start} message={loginMessage} />
 
   let content
@@ -441,7 +451,7 @@ export default function App() {
   } else if (page === 'orders' && selection) {
     content = <ClinicalOrders key={selection.id} admission={selection} session={session} onBack={() => show('patients')} onDirty={setUnsaved} />
   } else if (ModuleView) {
-    content = ward ? <div className="page-content"><ModuleView key={`${page}:${ward.id}`} ward={ward} wards={session.wards} onNotice={setNotice}
+    content = ward ? <div className="page-content"><ModuleView key={`${page}:${ward.id}`} ward={ward} wards={session.wards} onWard={(id) => setWardId(String(id))} onNotice={setNotice}
       onOpenPatientList={(status = READY) => openPatientList(status, ward.id)} /></div>
       : <div className="empty-state"><h1>No ward assignment</h1><p>Contact your system administrator to request ward access.</p></div>
   }

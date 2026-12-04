@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, FileSpreadsheet, FileText, HousePlus, Microscope, NotebookPen, ScanLine,
+  ArrowDown, ArrowUp, ArrowUpDown, CircleMinus, CirclePlus, FileSpreadsheet, FileText, Hospital, HousePlus, LogOut, Microscope, NotebookPen, ScanLine,
   Search, UserCog, UserRound, UsersRound,
 } from 'lucide-react'
 import {
-  ConfirmDialog, DISCHARGED, IN_CARE, LoadError, Loading, MARKED_FOR_DISCHARGE, NOT_AVAILABLE, READY, TableFooter, downloadCsv,
+  AdmissionContext, ConfirmDialog, DISCHARGED, IN_CARE, LoadError, Loading, MARKED_FOR_DISCHARGE, Modal, NOT_AVAILABLE, READY, RecordDetails, TableFooter, downloadCsv,
   formatAmount, formatDateTime, printSheet, useResource, useStoredList, visitLabel, wardBed,
 } from './ui.jsx'
 import {
@@ -43,7 +43,7 @@ export function defaultCriteria({ status = IN_CARE, ward = '' } = {}) {
 /** Patient List state kept by the app, so the criteria survive a visit to the order entry screen. */
 export function patientListState(options) {
   const rows = defaultCriteria(options)
-  return { rows, applied: rows, showCriteria: true, sort: '', quick: '' }
+  return { rows, applied: rows, showCriteria: false, sort: '', quick: '' }
 }
 
 function criteriaQuery(rows) {
@@ -296,7 +296,8 @@ function clinicalItems(admission, open, onOpenOrders) {
   const actions = {
     Orders: ready ? { disabled: true, reason: notReceived } : discharged
       ? { disabled: true, reason: 'This patient has been discharged.' } : { onSelect: () => onOpenOrders(admission) },
-    'Advice Discharge': ready ? { disabled: true, reason: notReceived } : { onSelect: () => open('advice', admission) },
+    'Advice Discharge': ready ? { disabled: true, reason: notReceived } : discharged
+      ? { disabled: true, reason: 'This patient has been discharged.' } : { onSelect: () => open('advice', admission) },
     'Mark for Discharge': { onSelect: () => open('mark', admission) },
     'Service and Drug Orders List': { onSelect: () => open('orders', admission) },
   }
@@ -314,8 +315,10 @@ function sortRows(rows, sort) {
 
 function quickMatch(admission, text) {
   const words = text.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const searchable = [admission.patient_name, admission.patient_number, admission.admission_number, admission.bed, admission.consultant]
-    .filter(Boolean).join(' ').toLowerCase()
+  const searchable = [
+    admission.patient_name, admission.patient_number, admission.admission_number, admission.bed,
+    admission.consultant, admission.ward_name, admission.sponsor, admission.reason_for_admission, admission.admission_type,
+  ].filter(Boolean).join(' ').toLowerCase()
   return words.every((word) => searchable.includes(word))
 }
 
@@ -347,9 +350,44 @@ function PatientStatus({ admission }) {
   return <span className="patient-status"><span className={`status-pill ${tone}`}>{label}</span>{detail && <small>{detail}</small>}</span>
 }
 
+function patientActionItems(admission, open, print, onOpenOrders) {
+  const ready = admission.status === READY
+  const discharged = admission.status === DISCHARGED
+  const notReceived = 'Receive the patient first. Orders need the status Under IP Care.'
+  return [
+    { label: 'LAB', onSelect: () => open('lab', admission) },
+    { label: 'RAD', onSelect: () => open('rad', admission) },
+    { label: 'Nursing Advice', onSelect: () => open('nursing', admission) },
+    {
+      label: 'Orders',
+      disabled: ready || discharged,
+      reason: ready ? notReceived : discharged ? 'This patient has been discharged.' : undefined,
+      onSelect: () => onOpenOrders(admission),
+    },
+    { label: 'Service and Drug Orders List', onSelect: () => open('orders', admission) },
+    {
+      label: admission.discharge_status ? 'Mark for Discharge' : 'Advice Discharge',
+      disabled: ready || discharged,
+      reason: ready ? notReceived : discharged ? 'This patient has been discharged.' : undefined,
+      onSelect: () => open(admission.discharge_status ? 'mark' : 'advice', admission),
+    },
+    {
+      label: 'Receive Patient',
+      disabled: !ready,
+      reason: ready ? undefined : 'Patient has already been received.',
+      onSelect: () => open('receive', admission),
+    },
+    { label: 'Print Admission Face Sheet', onSelect: () => print(printFaceSheet, admission) },
+    { label: 'Patient Wrist Band', onSelect: () => print(printWristBand, admission) },
+  ]
+}
+
 function PatientRow({ admission, open, print, onOpenOrders }) {
   const name = admission.patient_name
-  return <tr>
+  return <tr style={{ cursor: 'pointer' }} onClick={(event) => {
+    if (event.target.closest('.actions-cell')) return
+    open('info', admission)
+  }}>
     <td className="photo-cell"><span className="patient-photo" aria-hidden="true"><UserRound /></span></td>
     <td className="details-cell">
       <strong className="details-name">{name}</strong>
@@ -367,15 +405,8 @@ function PatientRow({ admission, open, print, onOpenOrders }) {
     <td className="reason-cell">{admission.reason_for_admission ?? '—'}</td>
     <td className="admission-cell"><span>{formatDateTime(admission.admitted_at)}</span><span className="admission-type">{admission.admission_type ?? '—'}</span></td>
     <td className="amount-cell">{formatAmount(admission.balance_amount)}</td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="LAB" aria-label={`Laboratory orders for ${name}`}
-      onClick={() => open('lab', admission)}><Microscope aria-hidden="true" /></button></td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="RAD" aria-label={`Radiology orders for ${name}`}
-      onClick={() => open('rad', admission)}><ScanLine aria-hidden="true" /></button></td>
-    <td className="icon-cell"><button type="button" className="column-icon" title="Nursing Advice" aria-label={`Nursing advice for ${name}`}
-      onClick={() => open('nursing', admission)}><NotebookPen aria-hidden="true" /></button></td>
     <td className="actions-cell"><span className="details-icons">
-      <IconMenu label="Administrator" icon={UserCog} patientName={name} items={administratorItems(admission, open, print)} />
-      <IconMenu label="Clinical" icon={HousePlus} patientName={name} items={clinicalItems(admission, open, onOpenOrders)} />
+      <IconMenu label="Actions" icon={Hospital} patientName={name} items={patientActionItems(admission, open, print, onOpenOrders)} />
     </span></td>
   </tr>
 }
@@ -434,33 +465,33 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
 
   return <>
     <h1 className="visually-hidden">Patient List</h1>
-    {state.showCriteria && <SearchCriteria rows={state.rows} wards={session.wards} savedSearches={savedSearches}
-      onSavedSearches={setSavedSearches} onNotice={onNotice} onSearch={search} onClear={clear}
-      onRows={(rows) => onState((current) => ({ ...current, rows }))} />}
     <section className="list-panel" aria-labelledby="admitted-patients-title">
       <div className="list-bar">
         <h2 id="admitted-patients-title">Admitted Patients</h2>
         <div className="list-bar-tools">
-          {quickOpen && <input className="quick-search" type="search" aria-label="Quick search this list" placeholder="Name, number, or bed"
+          {quickOpen && <input id="admitted-search" className="quick-search" type="search" aria-label="Search admitted patients"
+            placeholder="Name, number, bed, ward, or consultant"
             value={state.quick} maxLength={100} autoFocus onChange={(event) => onState((current) => ({ ...current, quick: event.target.value }))} />}
-          <button type="button" className="list-bar-link" aria-expanded={quickOpen} onClick={() => {
-            if (quickOpen) onState((current) => ({ ...current, quick: '' }))
-            setQuickOpen(!quickOpen)
-          }}>Quick search</button>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportPdf}><FileText aria-hidden="true" /> PDF</button>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportExcel}><FileSpreadsheet aria-hidden="true" /> Excel</button>
-          <button type="button" className="search-toggle" aria-expanded={state.showCriteria} aria-controls="search-criteria"
-            onClick={() => onState((current) => ({ ...current, showCriteria: !current.showCriteria }))}>
+          <button type="button" className="search-toggle" aria-expanded={quickOpen} aria-controls="admitted-search"
+            onClick={() => {
+              if (quickOpen) onState((current) => ({ ...current, quick: '' }))
+              setQuickOpen(!quickOpen)
+            }}>
             <Search aria-hidden="true" /> Search
           </button>
         </div>
       </div>
-      {!list.data ? (list.error ? <LoadError message={list.error} onRetry={list.reload} /> : <Loading>Loading admitted patients…</Loading>)
+      {!session.wards.length ? <div className="empty-state"><UsersRound aria-hidden="true" />
+        <p>You have no ward assignment yet.</p>
+      </div>
+        : !list.data ? (list.error ? <LoadError message={list.error} onRetry={list.reload} /> : <Loading>Loading admitted patients…</Loading>)
         : !visible.length ? <div className="empty-state"><UsersRound aria-hidden="true" />
           <p>No admitted patients match the search criteria.</p>
           <p className="empty-criteria">{criteriaSummary(state.applied, session.wards)}{state.quick.trim() ? ` · Quick search “${state.quick.trim()}”` : ''}</p>
-          {!state.showCriteria && <button type="button" className="btn btn-secondary"
-            onClick={() => onState((current) => ({ ...current, showCriteria: true }))}>Show Search Criteria</button>}
+          {state.quick.trim() && <button type="button" className="btn btn-secondary"
+            onClick={() => onState((current) => ({ ...current, quick: '' }))}>Clear Search</button>}
         </div>
           : <div className="table-wrap"><table className="nhims-table">
             <thead><tr>
@@ -476,9 +507,6 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
               <th scope="col">Reason For Admission</th>
               <th scope="col">Admission</th>
               <th scope="col">Bal. Amt</th>
-              <th scope="col">LAB</th>
-              <th scope="col">RAD</th>
-              <th scope="col">Nursing Advice</th>
               <th scope="col">Actions</th>
             </tr></thead>
             <tbody>{visible.map((admission) => <PatientRow key={admission.id} admission={admission} open={open} print={print}
@@ -486,6 +514,36 @@ export default function PatientList({ session, state, onState, onOpenOrders, onN
           </table></div>}
       {list.data && <TableFooter count={visible.length} noun="patient" plural="patients" limited={discharges && !state.quick.trim()} />}
     </section>
+    {dialog?.kind === 'info' && <Modal title="Patient Information" onClose={() => setDialog(null)}>
+      <div className="modal-body" style={{ padding: '16px 24px', display: 'grid', gap: '16px' }}>
+        <AdmissionContext admission={dialog.admission} />
+        <RecordDetails
+          fields={[
+            ['Patient No', dialog.admission.patient_number],
+            ['Admission No', dialog.admission.admission_number],
+            ['Visit No', visitLabel(dialog.admission.visit_number)],
+            ['Status', statusText(dialog.admission)],
+            ['Ward / Bed', wardBed(dialog.admission)],
+            ['Sponsor', dialog.admission.sponsor ?? '—'],
+            ['Consultant', dialog.admission.consultant ?? '—'],
+            ['Classification', dialog.admission.patient_classification ?? '—'],
+            ['Admission Type', dialog.admission.admission_type ?? '—'],
+            ['Admission Date', formatDateTime(dialog.admission.admitted_at)],
+            ['Balance Amount', formatAmount(dialog.admission.balance_amount)],
+            ['Reason For Admission', dialog.admission.reason_for_admission ?? '—'],
+          ]}
+        />
+      </div>
+      <div className="modal-actions" style={{ padding: '12px 24px 20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+        <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)}>Close</button>
+        <button type="button" className="btn btn-primary"
+          disabled={dialog.admission.status !== READY}
+          title={dialog.admission.status !== READY ? 'Patient has already been received' : undefined}
+          onClick={() => open('receive', dialog.admission)}>
+          {dialog.admission.status === READY ? 'Receive Patient' : 'Already Received'}
+        </button>
+      </div>
+    </Modal>}
     {dialog?.kind === 'receive' && <ReceivePatientDialog admission={dialog.admission} staffName={session.user.name}
       onClose={() => setDialog(null)} onStale={list.reload} onPrintBlocked={() => onNotice('Allow pop-ups for IP/Wards to print.')}
       onReceived={(admission) => changed(admission, `${admission.patient_name} is now Under IP Care.`)} />}

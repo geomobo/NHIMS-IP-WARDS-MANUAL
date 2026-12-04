@@ -237,6 +237,8 @@ export function Modal({ title, onClose, busy, className = '', children }) {
   return <dialog ref={ref} className={`dialog ${className}`} aria-labelledby={titleId} onCancel={(event) => {
     event.preventDefault()
     if (!busy) onClose()
+  }} onClick={(event) => {
+    if (!busy && event.target === event.currentTarget) onClose()
   }}>
     <div className="dialog-header"><h2 id={titleId}>{title}</h2>
       <button className="btn btn-quiet icon-button" type="button" disabled={busy} onClick={onClose} aria-label="Close dialog"><X size={20} /></button>
