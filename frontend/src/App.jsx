@@ -136,20 +136,20 @@ function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage })
 
   return <>
     {open && <button type="button" className="sidebar-backdrop" aria-label="Close the menu" tabIndex={-1} onClick={onClose} />}
-    <aside id="app-sidebar" className={`sidebar${open ? ' is-open' : ''}`}>
+    <aside id="app-sidebar" className={`sidebar${open ? ' is-open' : ''}${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-head">
         <button type="button" className="sidebar-brand" onClick={onHome} title="Home">
-          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">Wards</span>
+          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">IP/Wards</span>
         </button>
         <button type="button" className="sidebar-close" aria-label="Close the menu" onClick={onClose}><X aria-hidden="true" /></button>
       </div>
       <nav className="sidebar-nav" aria-label="Main">
         {/* After login only Inpatient shows; its lists and modules appear once Inpatient is opened. */}
-        <ul>
-          {link('patients', 'Patient List', UsersRound)}
-          {link('wards', 'Ward List', Building2)}
-          {Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}
-        </ul>
+        <ul>{link('inpatient', 'Inpatient', BedSingle)}</ul>
+        {page !== 'home' && <>
+          <p className="sidebar-section"><span className="sidebar-label">Inpatient Modules</span></p>
+          <ul>{Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}</ul>
+        </>}
         {/* On narrow screens the header's links move here, since the top bar has no room for them. */}
         <p className="sidebar-section sidebar-more"><span className="sidebar-label">More</span></p>
         <ul className="sidebar-more">{headerLinks.map(([label, Icon]) => <li key={label}>
@@ -158,6 +158,11 @@ function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage })
           </button>
         </li>)}</ul>
       </nav>
+      <button type="button" className="sidebar-collapse" aria-pressed={collapsed} onClick={onCollapse}
+        title={collapsed ? 'Show menu labels' : undefined}>
+        {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+        <span className={collapsed ? 'visually-hidden' : 'sidebar-label'}>{collapsed ? 'Show menu labels' : 'Hide menu labels'}</span>
+      </button>
     </aside>
   </>
 }
@@ -306,7 +311,7 @@ export default function App() {
   const [serviceError, setServiceError] = useState('')
   const [loginMessage, setLoginMessage] = useState('')
   const [wardId, setWardId] = useState('')
-  const [page, setPage] = useState('patients')
+  const [page, setPage] = useState('home')
   const [selection, setSelection] = useState(null)
   const [listState, setListState] = useState(() => patientListState())
   const [notice, setNotice] = useState('')
@@ -324,7 +329,7 @@ export default function App() {
     if (!data?.user) return
     setSession(data)
     setWardId(data.wards.length ? String(data.wards[0].id) : '')
-    setPage('patients')
+    setPage('home')
     setSelection(null)
     setListState(patientListState())
     setNotice('')
@@ -450,7 +455,7 @@ export default function App() {
   return <div className={`app-frame${collapsed ? ' is-collapsed' : ''}`}>
     <a className="skip-link" href="#main">Skip to main content</a>
     <Sidebar page={page} open={menuOpen} collapsed={collapsed} onCollapse={toggleCollapsed} onClose={() => setMenuOpen(false)}
-      onHome={() => show('patients')} onPage={openPage} />
+      onHome={() => show('home')} onPage={openPage} />
     <div className="app-body">
       <Topbar title={title} page={page} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} onPage={(target) => show(target)}
         tools={wardChoice} session={session} onLogout={logout} />
