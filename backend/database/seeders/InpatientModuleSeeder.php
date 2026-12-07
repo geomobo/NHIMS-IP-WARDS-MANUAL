@@ -117,6 +117,16 @@ class InpatientModuleSeeder extends Seeder
             ['AR-SEED-12', 'ADM-260012', 'WARD005', 'DEMO-PHYS-02', 'ER-GENERAL', 'Septic shock from pneumonia'],
             ['AR-SEED-13', 'ADM-260013', 'WARD006', 'DEMO-PHYS-01', 'DIRECT-WALKIN', 'Chest pain for cardiac workup'],
             ['AR-SEED-14', 'ADM-260014', 'WARD006', 'DEMO-PHYS-03', 'DIRECT-SCHEDULED', 'Elective total knee replacement'],
+            ['AR-SEED-15', 'ADM-260015', 'WARD001', 'DEMO-PHYS-01', 'ER-GENERAL', 'Community-acquired pneumonia'],
+            ['AR-SEED-16', 'ADM-260016', 'WARD001', 'DEMO-PHYS-02', 'ER-GENERAL', 'Acute bronchial asthma exacerbation'],
+            ['AR-SEED-17', 'ADM-260017', 'WARD002', 'DEMO-PHYS-03', 'DIRECT-SCHEDULED', 'Acute cholecystitis for surgery'],
+            ['AR-SEED-18', 'ADM-260018', 'WARD002', 'DEMO-PHYS-01', 'ER-GENERAL', 'Incarcerated umbilical hernia'],
+            ['AR-SEED-19', 'ADM-260019', 'WARD003', 'DEMO-PHYS-02', 'ER-GENERAL', 'Acute viral gastroenteritis'],
+            ['AR-SEED-20', 'ADM-260020', 'WARD004', 'DEMO-PHYS-03', 'DIRECT-WALKIN', 'Preeclampsia without severe features'],
+            ['AR-SEED-21', 'ADM-260021', 'WARD005', 'DEMO-PHYS-01', 'ER-GENERAL', 'Acute decompensated heart failure'],
+            ['AR-SEED-22', 'ADM-260022', 'WARD006', 'DEMO-PHYS-03', 'DIRECT-SCHEDULED', 'Elective laparoscopic myomectomy'],
+            ['AR-SEED-23', 'ADM-260023', 'WARD001', 'DEMO-PHYS-02', 'ER-GENERAL', 'Unstable angina for cardiac monitoring'],
+            ['AR-SEED-24', 'ADM-260024', 'WARD002', 'DEMO-PHYS-03', 'ER-GENERAL', 'Closed fracture of right femur'],
         ];
         foreach ($admitted as $request) {
             $this->admittedRequest(...$request);
@@ -157,6 +167,16 @@ class InpatientModuleSeeder extends Seeder
             'PT-260104' => ['Male', '1985-02-27', '0917-000-0104', 'Roman Catholic', 'Mechanic'],
             'PT-260105' => ['Female', '1990-10-03', '0917-000-0105', 'Christian', 'Nurse'],
             'PT-260106' => ['Male', '1955-06-19', '0917-000-0106', 'Roman Catholic', 'Retired'],
+            'PT-260015' => ['Male', '1984-07-12', '0917-000-0015', 'Roman Catholic', 'Technician'],
+            'PT-260016' => ['Female', '1992-11-04', '0917-000-0016', 'Christian', 'Accountant'],
+            'PT-260017' => ['Male', '1976-04-28', '0917-000-0017', 'Roman Catholic', 'Business Owner'],
+            'PT-260018' => ['Female', '1988-09-19', '0917-000-0018', 'Roman Catholic', 'Pharmacist'],
+            'PT-260019' => ['Male', '2018-02-14', '0917-000-0019', 'Christian', 'Student'],
+            'PT-260020' => ['Female', '1996-06-22', '0917-000-0020', 'Roman Catholic', 'Teacher'],
+            'PT-260021' => ['Male', '1960-12-08', '0917-000-0021', 'Roman Catholic', 'Retired'],
+            'PT-260022' => ['Female', '1987-03-30', '0917-000-0022', 'Christian', 'Architect'],
+            'PT-260023' => ['Male', '1965-10-15', '0917-000-0023', 'Roman Catholic', 'Driver'],
+            'PT-260024' => ['Female', '1972-05-09', '0917-000-0024', 'Iglesia ni Cristo', 'Vendor'],
         ];
         foreach ($patients as $number => [$sex, $birthDate, $phone, $religion, $occupation]) {
             DB::table('patients')->where('patient_number', $number)->whereNull('birth_date')->update([

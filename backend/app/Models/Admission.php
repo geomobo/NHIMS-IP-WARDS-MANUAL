@@ -74,6 +74,7 @@ class Admission extends Model
                 'receipt.billing_type',
                 'discharge_type.name as discharge_type',
                 'discharge.discharge_date',
+                'discharge.observation as discharge_remarks',
                 'consultant.id as consultant_id',
                 'consultant.name as consultant',
                 'admission_request.reason as reason_for_admission',
@@ -102,7 +103,7 @@ class Admission extends Model
         return $this->only([
             'id', 'patient_name', 'patient_number', 'admission_number', 'ward_id',
             'ward_name', 'bed', 'admitted_at', 'status', 'received_at', 'received_by', 'discharge_status',
-            'payment_type', 'received_date', 'billing_type', 'discharge_type', 'discharge_date',
+            'payment_type', 'received_date', 'billing_type', 'discharge_type', 'discharge_date', 'discharge_remarks',
             'consultant_id', 'consultant', 'reason_for_admission', 'admission_type', 'visit_number',
             'sponsor', 'balance_amount', 'sex', 'birth_date', 'phone', 'religion', 'occupation', 'admitting_doctor',
             'patient_condition', 'weight_kg', 'patient_category', 'patient_classification', 'waiver_flag', 'admission_remarks',

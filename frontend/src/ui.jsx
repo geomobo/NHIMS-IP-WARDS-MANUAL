@@ -273,6 +273,44 @@ export function TableFooter({ count, noun, plural, limited = false }) {
   </div>
 }
 
+export function Pagination({ page, pageSize = 10, total, noun, plural, limited = false, onPage }) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const current = Math.min(Math.max(1, page), totalPages)
+  const start = total === 0 ? 0 : (current - 1) * pageSize + 1
+  const end = Math.min(total, current * pageSize)
+
+  const pages = []
+  for (let p = 1; p <= totalPages; p += 1) {
+    if (p === 1 || p === totalPages || Math.abs(p - current) <= 1) {
+      pages.push(p)
+    } else if (pages[pages.length - 1] !== '…') {
+      pages.push('…')
+    }
+  }
+
+  return <div className="table-footer pagination-footer" role="status">
+    <span className="pagination-summary">
+      {total === 0
+        ? `0 ${plural}`
+        : total > pageSize
+          ? `Showing ${start}–${end} of ${total} ${total === 1 ? noun : plural}`
+          : `${total} ${total === 1 ? noun : plural}`}
+      {limited && total >= LIST_LIMIT ? ` · Showing the ${LIST_LIMIT} most recent. Search to find older records.` : ''}
+    </span>
+    {totalPages > 1 && <nav className="pagination-controls" aria-label="Pagination">
+      <button type="button" className="pagination-btn" disabled={current <= 1}
+        onClick={() => onPage(current - 1)}>Prev</button>
+      {pages.map((item, index) => item === '…'
+        ? <span key={`ellipsis-${index}`} className="pagination-ellipsis" aria-hidden="true">…</span>
+        : <button key={item} type="button" className="pagination-btn is-page"
+          aria-current={item === current ? 'page' : undefined}
+          onClick={() => onPage(item)}>{item}</button>)}
+      <button type="button" className="pagination-btn" disabled={current >= totalPages}
+        onClick={() => onPage(current + 1)}>Next</button>
+    </nav>}
+  </div>
+}
+
 export function Loading({ children }) {
   return <p className="empty-state" role="status">{children}</p>
 }

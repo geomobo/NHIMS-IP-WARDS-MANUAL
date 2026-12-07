@@ -153,8 +153,8 @@ export function ReceivePatientDialog({ admission, staffName, onClose, onReceived
   </Modal>
 }
 
-/** Clinical → Advice Discharge. Saving the advice adds Mark for Discharge to the Clinical menu. */
-export function AdviceDischargeDialog({ admission, onClose, onChanged }) {
+/** Clinical → Discharge. Saves the consultant & remarks and immediately completes the discharge. */
+export function AdviceDischargeDialog({ admission, onClose, onChanged, onDischarged }) {
   const resource = useResource(`/admissions/${admission.id}/discharge`)
   const { busy, error, run } = useAction()
   const [saved, setSaved] = useState(null)
@@ -166,57 +166,67 @@ export function AdviceDischargeDialog({ admission, onClose, onChanged }) {
     const form = new FormData(event.currentTarget)
     const result = await run(() => api(`/admissions/${admission.id}/discharge/advice`, {
       method: 'POST',
-      body: { advice_consultant_id: Number(form.get('advice_consultant_id')), observation: form.get('observation').trim() || null },
+      body: {
+        advice_consultant_id: Number(form.get('advice_consultant_id')),
+        observation: form.get('observation').trim() || null,
+        discharge_now: true,
+      },
     }))
     if (!result) return
     setSaved(result)
-    onChanged(result.admission, `Discharge advice saved for ${result.admission.patient_name}.`)
+    if (onDischarged) {
+      onDischarged(result.admission)
+    } else {
+      onChanged(result.admission, `${result.admission.patient_name} has been discharged.`)
+    }
   }
 
   let content
   if (!data) {
     content = resource.error ? <LoadError message={resource.error} onRetry={resource.reload} /> : <Loading>Loading discharge details…</Loading>
-  } else if (record?.advised_at) {
+  } else if (data.admission.status === 'discharged') {
     content = <>
       <div className="dialog-body dialog-stack">
         <PatientBanner admission={data.admission} />
-        {saved && <div className="alert is-success" role="status">Discharge advice saved. Mark for Discharge is now in the Clinical menu.</div>}
+        {saved && <div className="alert is-success" role="status">Patient has been discharged.</div>}
         <RecordDetails fields={[
-          ['Advice Discharge Consultant', record.advice_consultant_name],
-          ['Advised', `${formatDateTime(record.advised_at)} by ${record.advised_by}`],
-        ]} wide={[['Observation', record.observation]]} />
+          ['Discharge Consultant', record?.advice_consultant_name],
+          ['Discharged', record?.discharged_at ? `${formatDateTime(record.discharged_at)} by ${record.discharged_by}` : '—'],
+        ]} wide={[['Remarks', record?.observation]]} />
       </div>
       <DialogClose onClose={onClose} />
     </>
   } else if (data.admission.status !== IN_CARE) {
     content = <>
       <div className="dialog-body dialog-stack"><PatientBanner admission={data.admission} />
-        <p>Receive this patient before advising discharge.</p></div>
+        <p>Receive this patient before recording discharge.</p></div>
       <DialogClose onClose={onClose} />
     </>
   } else {
     content = <form onSubmit={save}>
       <div className="dialog-body dialog-stack">
         <PatientBanner admission={data.admission} />
-        <label className="form-field">Please Select Advice Discharge Consultant!
-          <select className="field-control" name="advice_consultant_id" required defaultValue="" disabled={busy}>
+        <label className="form-field">Please Select Discharge Consultant!
+          <select className="field-control" name="advice_consultant_id" required
+            defaultValue={record?.advice_consultant_id ? String(record.advice_consultant_id) : ''} disabled={busy}>
             <option value="" disabled>-- Select --</option>
             {data.physicians.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
-        <label className="form-field">Observation
-          <textarea className="field-control" name="observation" maxLength={1000} disabled={busy} />
+        <label className="form-field">Remarks
+          <textarea className="field-control" name="observation" maxLength={1000}
+            defaultValue={record?.observation ?? ''} disabled={busy} />
         </label>
         {error && <div className="alert" role="alert">{error}</div>}
       </div>
       <div className="dialog-footer nhims-actions">
-        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Advice Discharge'}</button>
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Discharging…' : 'Discharge'}</button>
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose}>Close</button>
       </div>
     </form>
   }
 
-  return <Modal title="Advice Discharge" onClose={onClose} busy={busy} className="dialog-nhims">{content}</Modal>
+  return <Modal title="Discharge" onClose={onClose} busy={busy} className="dialog-nhims">{content}</Modal>
 }
 
 function itemSummary(item) {
@@ -452,8 +462,21 @@ function useNursingAdvice(admission, defaultPhysicianId) {
   if (!data) {
     content = resource.error ? <LoadError message={resource.error} onRetry={resource.reload} /> : <Loading>Loading nursing advice…</Loading>
   } else {
+    const dischargeRemarks = data.discharge_remarks
+    const admissionRemarks = current.admission_remarks?.trim()
     content = <>
-      {!data.advices.length ? <p className="dialog-note">No nursing advice for this admission.</p>
+      {dischargeRemarks && <div className="advice-remarks-card">
+        <div className="advice-remarks-head">
+          <strong>Discharge Remarks</strong>
+          <span>{[dischargeRemarks.consultant, dischargeRemarks.recorded_at && formatDateTime(dischargeRemarks.recorded_at), dischargeRemarks.recorded_by && `by ${dischargeRemarks.recorded_by}`].filter(Boolean).join(' · ')}</span>
+        </div>
+        <p className="advice-text">{dischargeRemarks.remarks}</p>
+      </div>}
+      {admissionRemarks && <div className="advice-remarks-card is-admission">
+        <div className="advice-remarks-head"><strong>Admission Remarks</strong></div>
+        <p className="advice-text">{admissionRemarks}</p>
+      </div>}
+      {!data.advices.length ? (!dischargeRemarks && !admissionRemarks && <p className="dialog-note">No nursing advice for this admission.</p>)
         : <div className="table-wrap"><table className="cpoe-grid is-readonly">
           <thead><tr><th scope="col">Date</th><th scope="col">Advice</th><th scope="col">Consultant</th><th scope="col">Entered By</th></tr></thead>
           <tbody>{data.advices.map((item) => <tr key={item.id}>

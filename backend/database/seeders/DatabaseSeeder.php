@@ -86,6 +86,21 @@ class DatabaseSeeder extends Seeder
                 $this->ward($code, $name);
             }
 
+            $cardiologyWard = DB::table('wards')->where('code', 'CARD')->value('id');
+            $orthopedicWard = DB::table('wards')->where('code', 'ORTHO')->value('id');
+
+            // 10 additional pending (Ready for Admission) patients across wards.
+            $this->admission('015', 'Marco Villanueva', $medicalWard, 'M-05', '2026-12-07T01:10:00Z');
+            $this->admission('016', 'Clarissa Navarro', $medicalWard, 'M-06', '2026-12-07T01:25:00Z', sponsor: 'PhilHealth');
+            $this->admission('017', 'Daniel Soriano', $surgicalWard, 'S-03', '2026-12-07T01:40:00Z', sponsor: 'HMO');
+            $this->admission('018', 'Beatrice Mercado', $surgicalWard, 'S-04', '2026-12-07T01:55:00Z');
+            $this->admission('019', 'Mateo Salazar', $pediatricWard, 'P-03', '2026-12-07T02:10:00Z', sponsor: 'PhilHealth');
+            $this->admission('020', 'Camille Enriquez', $obWard, 'O-03', '2026-12-07T02:25:00Z', sponsor: 'PhilHealth');
+            $this->admission('021', 'Arturo Pangilinan', $icuWard, 'I-04', '2026-12-07T02:40:00Z', sponsor: 'HMO');
+            $this->admission('022', 'Marisol Ocampo', $privateWard, 'V-03', '2026-12-07T02:55:00Z', sponsor: 'HMO');
+            $this->admission('023', 'Ramon Tolentino', $cardiologyWard, 'CARD-01', '2026-12-07T03:10:00Z', sponsor: 'PhilHealth');
+            $this->admission('024', 'Lourdes Bautista', $orthopedicWard, 'ORTHO-01', '2026-12-07T03:25:00Z');
+
             // Every demo staff member is assigned every ward, so each one's Ward List shows them all.
             $allWards = DB::table('wards')->pluck('id')->all();
             foreach ([$medicalStaff, $surgicalStaff, $pediatricStaff, $obStaff, $icuStaff, $privateStaff] as $user) {

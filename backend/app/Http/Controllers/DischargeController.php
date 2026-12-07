@@ -32,7 +32,47 @@ class DischargeController
                     'integer', 'min:1', Rule::exists('physicians', 'id'),
                 ],
                 'observation' => ['nullable', 'string', 'max:1000'],
+                'discharge_now' => ['sometimes', 'boolean'],
             ]);
+            $dischargeNow = (bool) ($details['discharge_now'] ?? false);
+            unset($details['discharge_now']);
+
+            if ($dischargeNow) {
+                abort_if(DB::table('admission_transfers')->where('admission_id', $record->id)
+                    ->where('status', AdmissionTransfer::PENDING)->exists(), 409, 'Cancel the pending transfer before discharging this patient.');
+
+                $now = now();
+                $existing = DB::table('discharge_records')->where('admission_id', $record->id)->first();
+                $consultantId = $details['advice_consultant_id'] ?? $existing?->advice_consultant_id;
+                $defaultTypeId = $existing?->discharge_type_id ?? DB::table('discharge_types')->orderBy('id')->value('id');
+
+                $payload = [
+                    'advice_consultant_id' => $consultantId,
+                    'observation' => array_key_exists('observation', $details) ? $details['observation'] : $existing?->observation,
+                    'consulting_doctor_id' => $existing?->consulting_doctor_id ?? $consultantId,
+                    'discharge_type_id' => $defaultTypeId,
+                    'marked_at' => $existing?->marked_at ?? $now,
+                    'marked_by' => $existing?->marked_by ?? $request->user()->id,
+                    'discharge_date' => $now,
+                    'discharged_at' => $now,
+                    'discharged_by' => $request->user()->id,
+                ];
+
+                if ($existing === null) {
+                    DB::table('discharge_records')->insert($payload + [
+                        'admission_id' => $record->id,
+                        'advised_at' => $now,
+                        'advised_by' => $request->user()->id,
+                    ]);
+                } else {
+                    DB::table('discharge_records')->where('admission_id', $record->id)->update($payload);
+                }
+
+                $record->status = Admission::DISCHARGED;
+                $record->save();
+
+                return $this->response(Admission::details()->findOrFail($record->id));
+            }
 
             DB::table('discharge_records')->insertOrIgnore($details + [
                 'admission_id' => $record->id,

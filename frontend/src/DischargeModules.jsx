@@ -15,11 +15,11 @@ function DischargeRecord({ discharge }) {
     ...(discharge.discharge_date ? [['Discharge Date', formatDateTime(discharge.discharge_date)]] : []),
     ['Discharge Type', discharge.discharge_type_name],
     ['Consulting Doctor', discharge.consulting_doctor_name],
-    ['Advice Discharge Consultant', discharge.advice_consultant_name],
+    ['Discharge Consultant', discharge.advice_consultant_name],
     ['Advised to Discharge', recordedBy(discharge.advised_at, discharge.advised_by)],
     ['Marked for Discharge', recordedBy(discharge.marked_at, discharge.marked_by)],
     ...(discharge.discharged_at ? [['Discharge Recorded', recordedBy(discharge.discharged_at, discharge.discharged_by)]] : []),
-  ]} wide={[['Observation', discharge.observation]]} />
+  ]} wide={[['Remarks', discharge.observation]]} />
 }
 
 export function CompleteDischargeDialog({ admission, onClose, onDischarged }) {

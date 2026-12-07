@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, BedDouble, BedSingle, Building2, Search, UsersRound, X } from 'lucide-react'
 import { api } from './api'
-import { IN_CARE, TableFooter, statusLabels, useResource } from './ui.jsx'
+import { IN_CARE, Pagination, statusLabels, useResource } from './ui.jsx'
+
+const PAGE_SIZE = 10
 
 function occupancyTone(occupied, total) {
   if (!total || !occupied) return 'is-low'
@@ -90,6 +92,7 @@ export default function WardList({ wards, onOpen }) {
   const [searchInput, setSearchInput] = useState('')
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [activeTab, setActiveTab] = useState('all')
+  const [page, setPage] = useState(1)
   const [bedsByWard, setBedsByWard] = useState({})
   const searchRef = useRef(null)
 
@@ -198,6 +201,13 @@ export default function WardList({ wards, onOpen }) {
   }
 
   const allBedsReady = wards.length > 0 && summary.loadedWards === wards.length
+  const totalPages = Math.max(1, Math.ceil(visibleWards.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pagedWards = visibleWards.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [activeQuery, activeTab, wards])
 
   return <div className="ward-list-page">
     <h1 className="visually-hidden">Ward List</h1>
@@ -288,11 +298,12 @@ export default function WardList({ wards, onOpen }) {
             <button type="button" className="btn btn-secondary" onClick={clearFilters}>Show All Wards</button>
           </div>
           : <ul className="ward-card-list" aria-label="Assigned wards">
-            {visibleWards.map((ward) => <WardCard key={ward.id} ward={ward} bedInfo={bedsByWard[ward.id]}
+            {pagedWards.map((ward) => <WardCard key={ward.id} ward={ward} bedInfo={bedsByWard[ward.id]}
               inCareCount={inCareByWard[ward.id] ?? 0} loadingAdmissions={loadingAdmissions} onOpen={onOpen} />)}
           </ul>}
 
-      {wards.length > 0 && <TableFooter count={visibleWards.length} noun="ward" plural="wards" />}
+      {wards.length > 0 && <Pagination page={currentPage} pageSize={PAGE_SIZE} total={visibleWards.length}
+        noun="ward" plural="wards" onPage={setPage} />}
     </section>
   </div>
 }

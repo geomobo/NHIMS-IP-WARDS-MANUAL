@@ -22,6 +22,7 @@ class NursingAdviceController
         return response()->json([
             'admission' => $record->payload(),
             'advices' => $this->advices($admission),
+            'discharge_remarks' => $this->dischargeRemarks($admission),
             'physicians' => $canAdvise ? DB::table('physicians')->orderBy('name')->get(['id', 'name']) : [],
         ])->header('Cache-Control', 'no-store');
     }
@@ -96,5 +97,36 @@ class NursingAdviceController
                 'physician_id' => (int) $advice->physician_id,
                 'created_at' => Carbon::parse($advice->created_at)->toISOString(),
             ]);
+    }
+
+    private function dischargeRemarks(int $admission): ?array
+    {
+        $record = DB::table('discharge_records as discharge')
+            ->leftJoin('physicians as consultant', 'consultant.id', '=', 'discharge.advice_consultant_id')
+            ->leftJoin('users as discharger', 'discharger.id', '=', 'discharge.discharged_by')
+            ->leftJoin('users as adviser', 'adviser.id', '=', 'discharge.advised_by')
+            ->where('discharge.admission_id', $admission)
+            ->whereNotNull('discharge.observation')
+            ->first([
+                'discharge.observation',
+                'consultant.name as consultant',
+                'discharge.discharged_at',
+                'discharge.advised_at',
+                'discharger.name as discharged_by',
+                'adviser.name as advised_by',
+            ]);
+
+        if ($record === null || trim((string) $record->observation) === '') {
+            return null;
+        }
+
+        $recordedAt = $record->discharged_at ?? $record->advised_at;
+
+        return [
+            'remarks' => $record->observation,
+            'consultant' => $record->consultant,
+            'recorded_by' => $record->discharged_by ?? $record->advised_by,
+            'recorded_at' => $recordedAt ? Carbon::parse($recordedAt)->toISOString() : null,
+        ];
     }
 }
