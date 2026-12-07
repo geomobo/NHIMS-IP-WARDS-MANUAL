@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, BedDouble, CalendarDays, ClipboardList, DoorOpen, EllipsisVertical, FileSpreadsheet,
-  FileText, FlaskConical, FolderOpen, Search, ScanLine, Stethoscope, UserRound, UsersRound,
+  ArrowDown, ArrowUp, ArrowUpDown, BedDouble, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, DoorOpen, EllipsisVertical,
+  FileSpreadsheet, FileText, FlaskConical, FolderOpen, Search, ScanLine, Stethoscope, UserRound, UsersRound,
 } from 'lucide-react'
 import { api } from './api'
 import {
-  DISCHARGED, IN_CARE, LoadError, Loading, MARKED_FOR_DISCHARGE, Modal, NOT_AVAILABLE, READY, TableFooter, downloadCsv,
+  DISCHARGED, IN_CARE, LIST_LIMIT, LoadError, Loading, MARKED_FOR_DISCHARGE, Modal, NOT_AVAILABLE, READY, downloadCsv,
   formatAmount, formatDateTime, initials, manilaInput, printSheet, useAction, useResource, visitLabel, wardBed,
 } from './ui.jsx'
 import {
@@ -47,7 +47,46 @@ export function defaultCriteria({ status = IN_CARE, ward = '' } = {}) {
 export function patientListState(options) {
   const tab = options?.status === READY ? 'pending' : options?.status === DISCHARGED ? 'discharged'
     : options?.status === IN_CARE ? 'admitted' : 'all'
-  return { applied: defaultCriteria(options), sort: '', quick: '', tab }
+  return { applied: defaultCriteria(options), sort: '', quick: '', tab, page: 1 }
+}
+
+/** Patients shown on one page of the Patient List. */
+const PAGE_SIZE = 10
+
+/** Page buttons to show: every page when there are few, otherwise the first, the last, and the pages around the current one. */
+function pageNumbers(page, count) {
+  if (count <= 7) return Array.from({ length: count }, (_, index) => index + 1)
+  const from = Math.max(2, Math.min(page - 1, count - 4))
+  const to = Math.min(count - 1, Math.max(page + 1, 5))
+  const pages = [1]
+  if (from === 3) pages.push(2)
+  else if (from > 3) pages.push('gap-start')
+  for (let number = from; number <= to; number += 1) pages.push(number)
+  if (to === count - 2) pages.push(count - 1)
+  else if (to < count - 2) pages.push('gap-end')
+  pages.push(count)
+  return pages
+}
+
+/** Footer under the patient cards: which patients are showing, and the page buttons. */
+function PatientPager({ page, pageCount, first, last, total, limited, onPage }) {
+  return <div className="table-footer patient-pager-bar">
+    <span role="status">{total ? `Showing ${first}–${last} of ${total} ${total === 1 ? 'patient' : 'patients'}` : '0 patients'}
+      {limited && total >= LIST_LIMIT && <> · Showing the {LIST_LIMIT} most recent. Search to find older records.</>}
+    </span>
+    {pageCount > 1 && <nav className="patient-pager" aria-label="Patient list pages">
+      <button type="button" className="patient-pager-step" disabled={page === 1} onClick={() => onPage(page - 1)}>
+        <ChevronLeft aria-hidden="true" /> Previous
+      </button>
+      {pageNumbers(page, pageCount).map((number) => (typeof number === 'number'
+        ? <button key={number} type="button" className="patient-pager-page" aria-label={`Page ${number}`}
+          aria-current={number === page ? 'page' : undefined} onClick={() => onPage(number)}>{number}</button>
+        : <span key={number} className="patient-pager-gap" aria-hidden="true">…</span>))}
+      <button type="button" className="patient-pager-step" disabled={page === pageCount} onClick={() => onPage(page + 1)}>
+        Next <ChevronRight aria-hidden="true" />
+      </button>
+    </nav>}
+  </div>
 }
 
 function criteriaQuery(rows) {
@@ -505,6 +544,17 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
   }
   const filtered = state.quick.trim() ? admissions.filter((admission) => quickMatch(admission, state.quick)) : admissions
   const visible = sortRows(filtered, state.sort)
+  // Show PAGE_SIZE patients at a time; a page past the end (after a discharge or a reload) falls back to the last page.
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
+  const page = Math.min(state.page ?? 1, pageCount)
+  const pageStart = (page - 1) * PAGE_SIZE
+  const pageRows = visible.slice(pageStart, pageStart + PAGE_SIZE)
+  const panel = useRef(null)
+
+  function goToPage(next) {
+    onState((current) => ({ ...current, page: next }))
+    panel.current?.scrollIntoView({ block: 'start' })
+  }
 
   function open(kind, admission, returnToDetails = false) {
     // Select which patient dialog to display and keep its parent details view for a return path.
@@ -533,7 +583,7 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
 
   function completedDischarge(admission) {
     list.reload()
-    onState((current) => ({ ...current, tab: 'discharged' }))
+    onState((current) => ({ ...current, tab: 'discharged', page: 1 }))
     setDialog({ kind: 'details', admission })
     onNotice(`${admission.patient_name} was discharged on ${formatDateTime(admission.discharge_date)}.${admission.bed ? ` Bed ${admission.bed} is now vacant.` : ''}`)
   }
@@ -562,7 +612,7 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
 
   return <>
     <h1 className="visually-hidden">Patient List</h1>
-    <section className="list-panel" aria-labelledby="admitted-patients-title">
+    <section ref={panel} className="list-panel" aria-labelledby="admitted-patients-title">
       <div className="list-bar">
         <h2 id="admitted-patients-title"><BedDouble aria-hidden="true" />Admitted Patients
           {dataReady && <span className="list-count-badge">{allAdmissions.length} {allAdmissions.length === 1 ? 'Patient' : 'Patients'}</span>}
@@ -570,7 +620,7 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
         <div className="list-bar-tools">
           <label className="patient-search"><Search aria-hidden="true" />
             <input type="search" aria-label="Search patients" placeholder="Search patients…" value={state.quick} maxLength={100}
-              onChange={(event) => onState((current) => ({ ...current, quick: event.target.value }))} />
+              onChange={(event) => onState((current) => ({ ...current, quick: event.target.value, page: 1 }))} />
           </label>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportPdf}><FileText aria-hidden="true" /> PDF</button>
           <button type="button" className="list-bar-link" disabled={!visible.length} onClick={exportExcel}><FileSpreadsheet aria-hidden="true" /> Excel</button>
@@ -583,7 +633,7 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
           ['pending', 'Pending', pending.length],
           ['discharged', 'Discharged', discharged.length],
         ].map(([key, label, count]) => <button key={key} type="button" className="patient-tab"
-          aria-pressed={activeTab === key} onClick={() => onState((current) => ({ ...current, tab: key }))}>
+          aria-pressed={activeTab === key} onClick={() => onState((current) => ({ ...current, tab: key, page: 1 }))}>
           {label} <span>{dataReady ? count : '—'}</span>
         </button>)}
       </div>
@@ -592,11 +642,12 @@ export default function PatientList({ session, ward, state, onState, onOpenOrder
           <p>No patients match this view.</p>
           {state.quick.trim() && <p className="empty-criteria">Quick search “{state.quick.trim()}”</p>}
         </div>
-          : <ul className="patient-card-list" aria-label="Patients">{visible.map((admission) =>
+          : <ul className="patient-card-list" aria-label="Patients">{pageRows.map((admission) =>
             <PatientRow key={admission.id} admission={admission} open={open} print={print} onOpenOrders={onOpenOrders}
               sortLabel={sortLabel} SortIcon={SortIcon}
-              onSort={() => onState((current) => ({ ...current, sort: current.sort === 'asc' ? 'desc' : 'asc' }))} />)}</ul>}
-      {list.data && <TableFooter count={visible.length} noun="patient" plural="patients" limited={activeTab === 'discharged' && !state.quick.trim()} />}
+              onSort={() => onState((current) => ({ ...current, sort: current.sort === 'asc' ? 'desc' : 'asc', page: 1 }))} />)}</ul>}
+      {list.data && <PatientPager page={page} pageCount={pageCount} first={pageStart + 1} last={pageStart + pageRows.length}
+        total={visible.length} limited={activeTab === 'discharged' && !state.quick.trim()} onPage={goToPage} />}
     </section>
     {dialog?.kind === 'details' && <PatientDetailsDialog admission={dialog.admission} onClose={closeDialog}
       onOpenClinical={(kind) => open(kind, dialog.admission, true)} onDischarge={beginDischarge}

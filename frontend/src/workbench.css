@@ -218,6 +218,15 @@ ul.user-menu-wards { display: grid; gap: 2px; max-height: 240px; overflow-y: aut
 .list-panel .empty-state > svg { color: var(--nh-indigo); }
 .empty-criteria { font-size: 12px; }
 .list-panel > .table-footer { min-height: 48px; padding-inline: 24px; }
+/* Patient List pages: 10 patients a page, with Previous, page numbers and Next. */
+.patient-pager-bar { flex-wrap: wrap; }
+.patient-pager { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.patient-pager button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 34px; min-height: 34px; padding: 4px 10px; border: 1px solid #dce3f3; border-radius: 10px; background: var(--paper); color: #1e2c4f; font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.patient-pager button svg { width: 15px; height: 15px; }
+.patient-pager button:hover:not(:disabled, [aria-current="page"]) { border-color: #c3d0ee; background: #f0f3fb; }
+.patient-pager button[aria-current="page"] { border-color: #2857df; background: #2857df; color: #fff; box-shadow: 0 2px 5px rgb(34 73 175 / 0.2); }
+.patient-pager button:disabled { opacity: 0.45; }
+.patient-pager-gap { min-width: 18px; color: var(--muted-blue); text-align: center; }
 
 .patient-card-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .patient-card { position: relative; display: grid; grid-template-columns: minmax(220px, 1.55fr) minmax(150px, 1fr) minmax(170px, 1.1fr) minmax(120px, .75fr); align-items: center; gap: 0; min-width: 0; padding: 16px 18px; border: 1px solid #edf0f7; border-radius: 12px; background: var(--paper); cursor: pointer; }
