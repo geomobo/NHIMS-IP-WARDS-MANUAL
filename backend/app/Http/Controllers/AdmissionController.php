@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Admission;
+use App\Support\Beds;
 use App\Support\ClinicalTime;
 use App\Support\Search;
 use Illuminate\Http\JsonResponse;
@@ -92,6 +93,34 @@ class AdmissionController
         ])->header('Cache-Control', 'no-store');
     }
 
+    public function assignBed(Request $request, int $admission): JsonResponse
+    {
+        $user = $request->user();
+
+        $updated = DB::transaction(function () use ($request, $user, $admission) {
+            $record = Admission::query()->lockForUpdate()->findOrFail($admission);
+            $user->authorizeWard($record->ward_id);
+
+            abort_unless($record->status === Admission::READY, 409, 'Only pending admissions can be assigned a bed here.');
+            $details = $request->validate([
+                'ward_id' => ['sometimes', 'required', 'integer', 'min:1'],
+                'bed' => ['required', 'string', 'max:40'],
+            ]);
+            $targetWard = isset($details['ward_id']) ? (int) $details['ward_id'] : $record->ward_id;
+            $user->authorizeWard($targetWard);
+
+            Beds::reserve($targetWard, $details['bed'], $record->id);
+
+            $record->ward_id = $targetWard;
+            $record->bed = $details['bed'];
+            $record->save();
+
+            return Admission::details()->findOrFail($record->id)->payload();
+        }, attempts: 3);
+
+        return response()->json(['admission' => $updated])->header('Cache-Control', 'no-store');
+    }
+
     public function receive(Request $request, int $admission): JsonResponse
     {
         $user = $request->user();
@@ -105,7 +134,16 @@ class AdmissionController
                 'payment_type' => ['sometimes', 'required', 'string', Rule::in([Admission::DEFAULT_PAYMENT_TYPE])],
                 'received_date' => ['sometimes', 'required', ClinicalTime::INPUT_RULE],
                 'billing_type' => ['sometimes', 'required', 'string', Rule::in([Admission::DEFAULT_BILLING_TYPE])],
+                'ward_id' => ['sometimes', 'required', 'integer', 'min:1'],
+                'bed' => ['sometimes', 'required', 'string', 'max:40'],
             ]);
+            $targetWard = isset($details['ward_id']) ? (int) $details['ward_id'] : $record->ward_id;
+            $user->authorizeWard($targetWard);
+            if (isset($details['bed'])) {
+                Beds::reserve($targetWard, $details['bed'], $record->id);
+                $record->ward_id = $targetWard;
+                $record->bed = $details['bed'];
+            }
             $recordedAt = now();
             $receivedDate = $recordedAt;
             if (isset($details['received_date'])) {

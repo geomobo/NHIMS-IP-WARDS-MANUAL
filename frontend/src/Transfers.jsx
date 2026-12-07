@@ -175,7 +175,6 @@ export function TransferPage({ ward, onNotice }) {
                 </div></td>
               </tr>)}</tbody>
             </table></div>}
-      {transfers.data && <TableFooter count={transfers.data.history.length} noun="transfer" plural="transfers" limited />}
     </section>
     <section className="panel" aria-labelledby="transfer-patients-title">
       <div className="panel-header">
@@ -226,7 +225,6 @@ export function TransferPage({ ward, onNotice }) {
                   : <>{formatDateTime(transfer.cancelled_at)}<span className="patient-meta">Cancelled by {transfer.cancelled_by}</span></>}</td>
               </tr>)}</tbody>
             </table></div>}
-      {transfers.data && <TableFooter count={transfers.data.history.length} noun="transfer" plural="transfers" limited />}
     </section>
     {dialog?.kind === 'transfer' && <TransferDialog admission={dialog.admission} wards={transfers.data.wards} onClose={close}
       onSaved={(transfer) => finish(`Transfer of ${transfer.patient_name} to ${transfer.to_ward_name} requested.`)} />}

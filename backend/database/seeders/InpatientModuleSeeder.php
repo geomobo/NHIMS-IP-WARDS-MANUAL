@@ -22,18 +22,66 @@ class InpatientModuleSeeder extends Seeder
             ['code' => 'DIRECT-SCHEDULED', 'name' => 'Direct Admission - Scheduled'],
         ]);
 
-        // Ward code => [bed prefix, number of beds].
-        $bedLayout = ['MED' => ['M', 8], 'SURG' => ['S', 8], 'PED' => ['P', 8], 'OB' => ['O', 8], 'ICU' => ['I', 6], 'PVT' => ['V', 6]];
+        // Ward code => [bed prefix, number of beds, pricing tier].
+        $criticalUnits = ['ICU', 'CCU', 'STRK', 'BURN', 'NICU', 'PICU', 'SICU', 'SDU'];
+        $bedLayout = [
+            'MED' => ['M', 12, 'general'],
+            'SURG' => ['S', 12, 'general'],
+            'PED' => ['P', 12, 'general'],
+            'OB' => ['O', 12, 'general'],
+            'ICU' => ['I', 12, 'critical'],
+            'PVT' => ['V', 12, 'private'],
+        ];
         foreach (DatabaseSeeder::SERVICE_CENTERS as $code => [, $beds]) {
-            $bedLayout[$code] = [$code, $beds];
+            $tier = $code === 'ISO' ? 'isolation' : (in_array($code, $criticalUnits, true) ? 'critical' : 'general');
+            $bedLayout[$code] = [$code, max($beds, 12), $tier];
         }
-        foreach ($bedLayout as $wardCode => [$prefix, $count]) {
+        $spotTiers = [
+            'general' => [
+                ['General Bay', 1200.00],
+                ['Middle Bay', 1350.00],
+                ['Window Side', 1600.00],
+                ['Near Nurse Station', 1750.00],
+                ['Corner / Quiet Spot', 1950.00],
+                ['Semi-Private Cubicle', 2800.00],
+            ],
+            'critical' => [
+                ['Central Monitoring Bay', 6500.00],
+                ['Near Nurse Station', 7200.00],
+                ['Window ICU Bay', 7800.00],
+                ['Ventilator-Ready Bay', 8500.00],
+                ['Corner Isolation Bay', 9500.00],
+                ['Private ICU Suite', 11500.00],
+            ],
+            'private' => [
+                ['Standard Private', 3500.00],
+                ['Window Private', 4200.00],
+                ['Corner Deluxe Room', 5000.00],
+                ['Deluxe Near Elevator', 5500.00],
+                ['Junior Suite', 7200.00],
+                ['Executive Suite', 9800.00],
+            ],
+            'isolation' => [
+                ['Standard Isolation', 3200.00],
+                ['Standard Isolation', 3200.00],
+                ['Negative-Pressure Room', 4800.00],
+                ['Negative-Pressure Room', 4800.00],
+                ['Private Isolation Suite', 6200.00],
+                ['Private Isolation Suite', 6200.00],
+            ],
+        ];
+        foreach ($bedLayout as $wardCode => [$prefix, $count, $tier]) {
             $ward = DB::table('wards')->where('code', $wardCode)->value('id');
             if ($ward !== null) {
-                DB::table('beds')->insertOrIgnore(array_map(fn (int $number) => [
-                    'ward_id' => $ward,
-                    'code' => sprintf('%s-%02d', $prefix, $number),
-                ], range(1, $count)));
+                $spots = $spotTiers[$tier];
+                foreach (range(1, $count) as $number) {
+                    $code = sprintf('%s-%02d', $prefix, $number);
+                    [$spot, $rate] = $spots[intdiv($number - 1, 2) % count($spots)];
+                    DB::table('beds')->updateOrInsert(
+                        ['ward_id' => $ward, 'code' => $code],
+                        ['spot' => $spot, 'daily_rate' => $rate],
+                    );
+                }
             }
         }
 

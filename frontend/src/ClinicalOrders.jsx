@@ -183,7 +183,7 @@ function CpoeHeader({ admission }) {
           {field('Age', age)}
         </dl>
         <p className="cpoe-patient-tags">
-          <span className={`status-pill ${admission.status === 'ready_for_admission' ? 'is-ready' : admission.status === 'marked_for_discharge' ? 'is-marked' : admission.status === 'discharged' ? 'is-discharged' : 'is-care'}`}>{statusText(admission)}</span>
+          <span className="status-pill is-care">{statusText(admission)}</span>
           <span className="cpoe-location">{wardBed(admission)}</span>
         </p>
       </div>
@@ -783,7 +783,7 @@ export default function ClinicalOrders({ admission, session, onBack, onDirty }) 
     }
     setRemarks('')
     setFeedback({ tone: 'success', message: `Order saved: ${savedText}.` })
-    if (draftInUse || draftResource.data?.draft) {
+    if (draftInUse) {
       setDraftInUse(false)
       setDraftSnapshot('')
       api(`/admissions/${admission.id}/order-draft`, { method: 'DELETE' }).then(draftResource.reload, () => {})

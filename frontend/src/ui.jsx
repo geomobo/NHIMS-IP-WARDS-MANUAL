@@ -138,7 +138,7 @@ const printStyles = `
  * Print a sheet from a new window. Each section has a heading and either fields ([label, value] pairs)
  * or a table ({ columns, rows }). Returns false when the browser blocked the window.
  */
-export function printSheet({ title, subtitle = 'IP/Wards · Inpatient', sections, footer, variant = '' }) {
+export function printSheet({ title, subtitle = 'Wards', sections, footer, variant = '' }) {
   const view = window.open('', '_blank', 'width=960,height=720')
   if (!view) return false
   const doc = view.document
@@ -230,17 +230,15 @@ export function PatientCell({ name, number }) {
   </div>
 }
 
-export function Modal({ title, onClose, busy, className = '', children }) {
+export function Modal({ title, titleIcon: TitleIcon, onClose, busy, className = '', children }) {
   const ref = useRef(null)
   const titleId = useId()
   useEffect(() => { ref.current.showModal() }, [])
   return <dialog ref={ref} className={`dialog ${className}`} aria-labelledby={titleId} onCancel={(event) => {
     event.preventDefault()
     if (!busy) onClose()
-  }} onClick={(event) => {
-    if (!busy && event.target === event.currentTarget) onClose()
   }}>
-    <div className="dialog-header"><h2 id={titleId}>{title}</h2>
+    <div className="dialog-header"><h2 id={titleId}>{TitleIcon && <TitleIcon aria-hidden="true" />}{title}</h2>
       <button className="btn btn-quiet icon-button" type="button" disabled={busy} onClick={onClose} aria-label="Close dialog"><X size={20} /></button>
     </div>
     {children}

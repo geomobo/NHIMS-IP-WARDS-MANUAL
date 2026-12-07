@@ -19,12 +19,26 @@ class AdmissionRequestController
     public function index(Request $request, int $ward): JsonResponse
     {
         $request->user()->authorizeWard($ward);
+        return $this->listForWards($request, [$ward]);
+    }
+
+    public function all(Request $request): JsonResponse
+    {
+        $wards = $request->user()->wards()->pluck('wards.id')->all();
+        return $this->listForWards($request, $wards);
+    }
+
+    /**
+     * @param  list<int>  $wards
+     */
+    private function listForWards(Request $request, array $wards): JsonResponse
+    {
         $filters = $request->validate([
             'status' => ['nullable', Rule::in([AdmissionRequest::PENDING, AdmissionRequest::ADMITTED, AdmissionRequest::CANCELLED])],
             'search' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $requests = $this->query()->where('requests.ward_id', $ward);
+        $requests = $this->query()->whereIn('requests.ward_id', $wards);
         if (isset($filters['status'])) {
             $requests->where('requests.status', $filters['status']);
         }

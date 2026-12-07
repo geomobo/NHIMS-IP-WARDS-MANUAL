@@ -22,7 +22,7 @@ function DischargeRecord({ discharge }) {
   ]} wide={[['Observation', discharge.observation]]} />
 }
 
-function CompleteDischargeDialog({ admission, onClose, onDischarged }) {
+export function CompleteDischargeDialog({ admission, onClose, onDischarged }) {
   const record = useResource(`/admissions/${admission.id}/discharge`)
   const [dischargeDate] = useState(() => manilaInput())
   const { busy, error, run } = useAction()

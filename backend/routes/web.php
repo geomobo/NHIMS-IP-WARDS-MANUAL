@@ -20,14 +20,15 @@ Route::prefix('api')->group(function () {
         Route::post('logout', [SessionController::class, 'destroy']);
         Route::get('patients', [PatientController::class, 'index']);
         Route::get('admissions', [AdmissionController::class, 'search']);
-        Route::get('wards/census', [BedController::class, 'census']);
         Route::get('wards/{ward}/admissions', [AdmissionController::class, 'index'])->whereNumber('ward');
         Route::get('wards/{ward}/beds', [BedController::class, 'index'])->whereNumber('ward');
         Route::get('wards/{ward}/admission-requests', [AdmissionRequestController::class, 'index'])->whereNumber('ward');
+        Route::get('admission-requests', [AdmissionRequestController::class, 'all']);
         Route::get('wards/{ward}/transfers', [TransferController::class, 'index'])->whereNumber('ward');
         Route::post('admission-requests', [AdmissionRequestController::class, 'store']);
         Route::post('admission-requests/{admissionRequest}/cancel', [AdmissionRequestController::class, 'cancel'])->whereNumber('admissionRequest');
         Route::post('admission-requests/{admissionRequest}/admit', [AdmissionRequestController::class, 'admit'])->whereNumber('admissionRequest');
+        Route::post('admissions/{admission}/assign-bed', [AdmissionController::class, 'assignBed'])->whereNumber('admission');
         Route::post('admissions/{admission}/receive', [AdmissionController::class, 'receive'])->whereNumber('admission');
         Route::get('admissions/{admission}/orders', [OrderController::class, 'index'])->whereNumber('admission');
         Route::post('admissions/{admission}/orders', [OrderController::class, 'store'])->whereNumber('admission');

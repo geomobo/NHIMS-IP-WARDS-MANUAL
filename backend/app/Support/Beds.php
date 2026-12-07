@@ -12,15 +12,20 @@ final class Beds
     /**
      * List a ward's beds and whether an active admission occupies each one.
      *
-     * @return Collection<int, array{code: string, occupied: bool}>
+     * @return Collection<int, array{code: string, occupied: bool, spot: ?string, daily_rate: float}>
      */
     public static function forWard(int $ward): Collection
     {
         $occupied = DB::table('admissions')->where('ward_id', $ward)->whereIn('status', Admission::ACTIVE)
             ->whereNotNull('bed')->pluck('bed')->flip();
 
-        return DB::table('beds')->where('ward_id', $ward)->orderBy('code')->pluck('code')
-            ->map(fn (string $code) => ['code' => $code, 'occupied' => $occupied->has($code)]);
+        return DB::table('beds')->where('ward_id', $ward)->orderBy('code')->get(['code', 'spot', 'daily_rate'])
+            ->map(fn (object $bed) => [
+                'code' => $bed->code,
+                'occupied' => $occupied->has($bed->code),
+                'spot' => $bed->spot,
+                'daily_rate' => (float) $bed->daily_rate,
+            ]);
     }
 
     /**

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { BedSingle, ClipboardPlus, Plus, Search, UserPlus } from 'lucide-react'
 import { api } from './api'
+import { ReceivePatientDialog } from './PatientDialogs.jsx'
 import {
   AdmissionContext, ConfirmDialog, FilterTabs, LoadError, Loading, Modal, PatientCell, Pill, RecordDetails, SearchBar,
   READY, TableFooter, formatDateTime, initials, manilaInput, newRequestKey, useAction, useResource,
@@ -13,12 +14,13 @@ const requestStatuses = {
 }
 const requestFilters = [['pending', 'Pending'], ['admitted', 'Admitted'], ['cancelled', 'Cancelled'], ['', 'All']]
 
-function requestsPath(ward, status, search) {
+function requestsPath(ward, status, search, allWards) {
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (search) params.set('search', search)
   const query = params.toString()
-  return `/wards/${ward}/admission-requests${query ? `?${query}` : ''}`
+  const path = allWards ? '/admission-requests' : `/wards/${ward.id}/admission-requests`
+  return `${path}${query ? `?${query}` : ''}`
 }
 
 function useDebounced(value, delay = 300) {
@@ -172,42 +174,90 @@ function RequestDialog({ ward, wards, references, onClose, onSaved }) {
   </Modal>
 }
 
-export function AdmissionRequestPage({ ward, wards, onNotice }) {
+export function AdmissionPage({ ward, wards, staffName, allWards = false, onNotice, onOpenPatientList }) {
   const [status, setStatus] = useState('pending')
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState(null)
+  const [receiving, setReceiving] = useState(null)
   const [references, setReferences] = useState(null)
-  const list = useResource(requestsPath(ward.id, status, search))
+  const defaultWard = ward ?? wards[0]
+  const wardLabel = allWards ? 'All assigned wards' : ward.name
+  const list = useResource(requestsPath(ward, status, search, allWards))
+  const beds = useResource(allWards ? null : `/wards/${ward.id}/beds`)
+  const occupants = useResource(allWards ? null : `/wards/${ward.id}/admissions`)
+  const readyAdmissions = useResource(allWards ? `/admissions?status=${READY}` : `/wards/${ward.id}/admissions?status=${READY}`)
+  const requestBeds = useResource(allWards && dialog?.kind === 'admit'
+    ? `/wards/${dialog.request.ward_id}/beds` : null)
+  const bedsForAdmission = allWards ? requestBeds : beds
   const requests = list.data?.requests
+  const ready = readyAdmissions.data?.admissions
   const filterLabel = requestFilters.find(([key]) => key === status)[1]
+  const inBed = new Map((occupants.data?.admissions ?? [])
+    .filter((admission) => admission.bed)
+    .map((admission) => [admission.bed, admission]))
+  const vacant = beds.data?.beds.filter((bed) => !bed.occupied).length ?? 0
 
   useEffect(() => {
     if (list.data) setReferences({ physicians: list.data.physicians, admission_types: list.data.admission_types })
   }, [list.data])
 
+  function refresh() {
+    list.reload()
+    beds.reload()
+    occupants.reload()
+    readyAdmissions.reload()
+  }
+
   function close() {
     setDialog(null)
-    list.reload()
+    refresh()
   }
 
   async function cancel(request, reason) {
     const result = await api(`/admission-requests/${request.id}/cancel`, { method: 'POST', body: { reason } })
-    close()
+    setDialog(null)
+    refresh()
     onNotice(`Admission request ${result.request.request_number} was cancelled.`)
   }
 
   return <>
     <div className="page-heading page-heading-actions">
-      <div><h1 className="page-title">Admission Request</h1>
-        <p className="page-description">Request inpatient admission for registered patients and follow each request.</p></div>
+      <div><h1 className="page-title">Admission</h1>
+        <p className="page-description">Create admission requests, track their status, assign beds, and admit patients in one place.</p></div>
       <button className="btn btn-primary" type="button" disabled={!references} onClick={() => setDialog({ kind: 'new' })}>
         <Plus size={17} aria-hidden="true" /> New Admission Request
       </button>
     </div>
+    <section className="panel" aria-labelledby="ready-admissions-title">
+      <div className="panel-header"><div><h2 className="panel-title" id="ready-admissions-title">Ready for Admission</h2>
+        <p className="panel-description">{wardLabel} · Patients waiting to be received into IP care</p></div></div>
+      {readyAdmissions.error ? <LoadError message={readyAdmissions.error} onRetry={readyAdmissions.reload} />
+        : !ready ? <Loading>Loading ready admissions…</Loading>
+          : !ready.length ? <div className="empty-state"><UserPlus aria-hidden="true" />
+            <p>No patients are ready for admission in {wardLabel}.</p>
+          </div> : <div className="table-wrap"><table className="patient-table">
+            <thead><tr><th scope="col">Patient</th>{allWards && <th scope="col">Ward</th>}
+              <th scope="col">Admission No.</th><th scope="col">Admission Type</th><th scope="col">Bed</th>
+              <th scope="col">Admitted</th><th scope="col">Action</th></tr></thead>
+            <tbody>{ready.map((admission) => <tr key={admission.id}>
+              <td><PatientCell name={admission.patient_name} number={admission.patient_number} /></td>
+              {allWards && <td>{admission.ward_name}</td>}
+              <td>{admission.admission_number}</td>
+              <td>{admission.admission_type}</td>
+              <td>{admission.bed || '—'}</td>
+              <td>{formatDateTime(admission.admitted_at)}</td>
+              <td><button className="btn btn-quiet" type="button"
+                aria-label={`Receive ${admission.patient_name}`} onClick={() => setReceiving(admission)}>
+                <UserPlus size={15} aria-hidden="true" /> Receive
+              </button></td>
+            </tr>)}</tbody>
+          </table></div>}
+      {ready && <TableFooter count={ready.length} noun="patient" plural="patients" />}
+    </section>
     <section className="panel" aria-labelledby="request-list-title">
       <div className="panel-header">
         <div><h2 id="request-list-title" className="panel-title">Admission Requests</h2>
-          <p className="panel-description">{[ward.name, filterLabel, search && `Search “${search}”`].filter(Boolean).join(' · ')}</p></div>
+          <p className="panel-description">{[wardLabel, filterLabel, search && `Search “${search}”`].filter(Boolean).join(' · ')}</p></div>
         <SearchBar label="Search admission requests" placeholder="Patient name, patient ID, or request number" value={search} onSearch={setSearch} />
       </div>
       <div className="module-toolbar">
@@ -217,12 +267,14 @@ export function AdmissionRequestPage({ ward, wards, onNotice }) {
         : !requests ? <Loading>Loading admission requests…</Loading>
           : !requests.length ? <div className="empty-state"><ClipboardPlus aria-hidden="true" />
             <p>{search ? 'No admission requests match this search.'
-              : status ? `No ${filterLabel.toLowerCase()} admission requests in ${ward.name}.` : `No admission requests in ${ward.name}.`}</p>
+              : status ? `No ${filterLabel.toLowerCase()} admission requests in ${wardLabel}.` : `No admission requests in ${wardLabel}.`}</p>
           </div> : <div className="table-wrap"><table className="patient-table">
-            <thead><tr><th scope="col">Patient</th><th scope="col">Request No.</th><th scope="col">Admission Type</th>
+            <thead><tr><th scope="col">Patient</th>{allWards && <th scope="col">Ward</th>}
+              <th scope="col">Request No.</th><th scope="col">Admission Type</th>
               <th scope="col">Admitting Physician</th><th scope="col">Requested</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
             <tbody>{requests.map((request) => <tr key={request.id}>
               <td><PatientCell name={request.patient_name} number={request.patient_number} /></td>
+              {allWards && <td>{request.ward_name}</td>}
               <td>{request.request_number}</td>
               <td>{request.admission_type}</td>
               <td>{request.physician_name}</td>
@@ -233,35 +285,67 @@ export function AdmissionRequestPage({ ward, wards, onNotice }) {
               <td><div className="patient-actions">
                 <button className="btn btn-quiet" type="button" aria-label={`View request ${request.request_number}`}
                   onClick={() => setDialog({ kind: 'details', request })}>View</button>
-                {request.status === 'pending' && <button className="btn btn-quiet" type="button"
-                  aria-label={`Cancel request ${request.request_number}`} onClick={() => setDialog({ kind: 'cancel', request })}>Cancel</button>}
+                {request.status === 'pending' && <>
+                  <button className="btn btn-quiet" type="button" aria-label={`Admit ${request.patient_name}`}
+                    onClick={() => setDialog({ kind: 'admit', request })}><UserPlus size={15} aria-hidden="true" /> Admit</button>
+                  <button className="btn btn-quiet" type="button" aria-label={`Cancel request ${request.request_number}`}
+                    onClick={() => setDialog({ kind: 'cancel', request })}>Cancel</button>
+                </>}
               </div></td>
             </tr>)}</tbody>
           </table></div>}
       {requests && <TableFooter count={requests.length} noun="request" plural="requests" limited />}
     </section>
-    {dialog?.kind === 'new' && <RequestDialog ward={ward} wards={wards} references={references} onClose={close}
+    {allWards ? <section className="panel" aria-label="Bed board notice">
+      <p className="panel-description">Select a ward to view its bed board and availability.</p>
+    </section> : <section className="panel" aria-labelledby="bed-board-title">
+      <div className="panel-header"><div><h2 className="panel-title" id="bed-board-title">Beds</h2>
+        <p className="panel-description">{beds.data ? `${vacant} of ${beds.data.beds.length} vacant · ${ward.name}` : ward.name}</p></div></div>
+      {beds.error ? <LoadError message={beds.error} onRetry={beds.reload} />
+        : !beds.data ? <Loading>Loading beds…</Loading>
+          : !beds.data.beds.length ? <p className="empty-state">No beds are set up for this ward.</p>
+            : <ul className="bed-board" aria-label={`Beds in ${ward.name}`}>{beds.data.beds.map((bed) =>
+              <li key={bed.code}>{bed.occupied && inBed.has(bed.code)
+                ? <button type="button" className="bed-chip is-occupied" aria-label={`Bed ${bed.code}, occupied by ${inBed.get(bed.code).patient_name}`}
+                  onClick={() => setDialog({ kind: 'bed-patient', admission: inBed.get(bed.code) })}>
+                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>Occupied</span>
+                </button>
+                : <span className={`bed-chip ${bed.occupied ? 'is-occupied' : 'is-vacant'}`}>
+                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>{bed.occupied ? 'Occupied' : 'Vacant'}</span>
+                </span>}</li>)}</ul>}
+    </section>}
+    {dialog?.kind === 'new' && <RequestDialog ward={defaultWard} wards={wards} references={references} onClose={close}
       onSaved={(request) => {
         close()
         onNotice(`Admission request ${request.request_number} saved for ${request.patient_name} in ${request.ward_name}.`)
       }} />}
+    {dialog?.kind === 'admit' && <AdmitDialog request={dialog.request} beds={bedsForAdmission}
+      onOpenPatientList={onOpenPatientList} onClose={close}
+      onAdmitted={({ request, admission }) => {
+        refresh()
+        onNotice(`${request.patient_name} was admitted to bed ${admission.bed} as ${admission.admission_number}.`)
+      }} />}
+    {dialog?.kind === 'bed-patient' && <BedPatientDialog admission={dialog.admission} onClose={() => setDialog(null)}
+      onOpenPatientList={onOpenPatientList} />}
     {dialog?.kind === 'details' && <Modal title="Admission Request" onClose={() => setDialog(null)}>
       <div className="dialog-body"><RequestContext request={dialog.request} /><RequestDetails request={dialog.request} /></div>
-      <div className="dialog-footer">
-        <button className="btn btn-secondary" type="button" onClick={() => setDialog(null)} autoFocus>Close</button>
-        {dialog.request.status === 'pending' && <button className="btn btn-primary" type="button"
-          onClick={() => setDialog({ kind: 'cancel', request: dialog.request })}>Cancel Request</button>}
-      </div>
+      <div className="dialog-footer"><button className="btn btn-primary" type="button" onClick={() => setDialog(null)} autoFocus>Close</button></div>
     </Modal>}
     {dialog?.kind === 'cancel' && <ConfirmDialog title="Cancel Admission Request" context={<RequestContext request={dialog.request} />}
       message="Cancel this admission request? The patient will not be admitted from it."
       reasonLabel="Cancellation reason (optional)" confirmLabel="Cancel Request" busyLabel="Cancelling…" cancelLabel="Keep Request"
       onClose={close} onConfirm={(reason) => cancel(dialog.request, reason)} />}
+    {receiving && <ReceivePatientDialog admission={receiving} staffName={staffName} onClose={() => setReceiving(null)}
+      onStale={readyAdmissions.reload} onPrintBlocked={() => onNotice('Allow pop-ups for IP/Wards to print.')}
+      onReceived={(admission) => {
+        readyAdmissions.reload()
+        occupants.reload()
+        onNotice(`${admission.patient_name} is now Under IP Care.`)
+      }} />}
   </>
 }
 
-function AdmitDialog({ request, ward, onClose, onAdmitted, onOpenPatientList }) {
-  const beds = useResource(`/wards/${ward.id}/beds`)
+function AdmitDialog({ request, beds, onClose, onAdmitted, onOpenPatientList }) {
   const [admittedDate] = useState(() => manilaInput())
   const [admission, setAdmission] = useState(null)
   const { busy, error, run } = useAction()
@@ -288,7 +372,7 @@ function AdmitDialog({ request, ward, onClose, onAdmitted, onOpenPatientList }) 
     </div>
     <div className="dialog-footer">
       <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button>
-      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(READY)} autoFocus>Open Patient List</button>
+      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(READY, request.ward_id)} autoFocus>Open Patient List</button>
     </div>
   </Modal>
 
@@ -354,90 +438,8 @@ function BedPatientDialog({ admission, onClose, onOpenPatientList }) {
     </div>
     <div className="dialog-footer">
       <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button>
-      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(admission.status)} autoFocus>Open Patient List</button>
+      <button className="btn btn-primary" type="button" onClick={() => onOpenPatientList(admission.status, admission.ward_id)} autoFocus>Open Patient List</button>
     </div>
   </Modal>
 }
 
-export function AdmissionPage({ ward, wards = [], onWard, onNotice, onOpenPatientList }) {
-  const [search, setSearch] = useState('')
-  const [admitting, setAdmitting] = useState(null)
-  const list = useResource(requestsPath(ward.id, 'pending', search))
-  const beds = useResource(`/wards/${ward.id}/beds`)
-  // The ward's active admissions, to show who is in an occupied bed.
-  const occupants = useResource(`/wards/${ward.id}/admissions`)
-  const [viewing, setViewing] = useState(null)
-  const inBed = new Map((occupants.data?.admissions ?? []).filter((admission) => admission.bed).map((admission) => [admission.bed, admission]))
-  const requests = list.data?.requests
-  const vacant = beds.data?.beds.filter((bed) => !bed.occupied).length
-
-  function refresh() {
-    list.reload()
-    beds.reload()
-    occupants.reload()
-  }
-
-  return <>
-    <div className="page-heading"><h1 className="page-title">Admission</h1>
-      <p className="page-description">Admit patients with a pending admission request to {ward.name} and assign a vacant bed.</p></div>
-    <section className="panel" aria-labelledby="pending-requests-title">
-      <div className="panel-header">
-        <div><h2 id="pending-requests-title" className="panel-title">Pending Admission Requests</h2>
-          <p className="panel-description">{[ward.name, search && `Search “${search}”`].filter(Boolean).join(' · ')}</p></div>
-        <SearchBar label="Search pending admission requests" placeholder="Patient name, patient ID, or request number" value={search} onSearch={setSearch} />
-      </div>
-      {list.error ? <LoadError message={list.error} onRetry={list.reload} />
-        : !requests ? <Loading>Loading admission requests…</Loading>
-          : !requests.length ? <div className="empty-state"><UserPlus aria-hidden="true" />
-            <p>{search ? 'No pending requests match this search.' : `No pending admission requests for ${ward.name}.`}</p>
-          </div> : <div className="table-wrap"><table className="patient-table">
-            <thead><tr><th scope="col">Patient</th><th scope="col">Request No.</th><th scope="col">Admission Type</th>
-              <th scope="col">Admitting Physician</th><th scope="col">Requested</th><th scope="col">Action</th></tr></thead>
-            <tbody>{requests.map((request) => <tr key={request.id}>
-              <td><PatientCell name={request.patient_name} number={request.patient_number} /></td>
-              <td>{request.request_number}</td>
-              <td>{request.admission_type}</td>
-              <td>{request.physician_name}</td>
-              <td>{formatDateTime(request.requested_at)}<span className="patient-meta">by {request.requested_by}</span></td>
-              <td><button className="btn btn-secondary" type="button" aria-label={`Admit ${request.patient_name}`}
-                onClick={() => setAdmitting(request)}><UserPlus size={15} aria-hidden="true" /> Admit</button></td>
-            </tr>)}</tbody>
-          </table></div>}
-      {requests && <TableFooter count={requests.length} noun="pending request" plural="pending requests" limited />}
-    </section>
-    <section className="panel" aria-labelledby="bed-board-title">
-      <div className="panel-header">
-        <div><h2 className="panel-title" id="bed-board-title">Beds</h2>
-          <p className="panel-description">{beds.data ? `${vacant} of ${beds.data.beds.length} vacant · ${ward.name}` : ward.name}</p></div>
-        {wards.length > 1 && onWard && <label className="ward-field">
-          <span className="visually-hidden">Select ward</span>
-          <select className="field-control" aria-label="Select ward for beds" value={String(ward.id)} onChange={(event) => onWard(event.target.value)}>
-            {wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select>
-        </label>}
-      </div>
-      {beds.error ? <LoadError message={beds.error} onRetry={beds.reload} />
-        : !beds.data ? <Loading>Loading beds…</Loading>
-          : !beds.data.beds.length ? <p className="empty-state">No beds are set up for this ward.</p>
-            : <ul className="bed-board" aria-label={`Beds in ${ward.name}`}>{beds.data.beds.map((bed) =>
-              <li key={bed.code}>{bed.occupied && inBed.has(bed.code)
-                ? <button type="button" className="bed-chip is-occupied" aria-label={`Bed ${bed.code}, occupied by ${inBed.get(bed.code).patient_name}`}
-                  onClick={() => setViewing(inBed.get(bed.code))}>
-                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>Occupied</span>
-                </button>
-                : <span className={`bed-chip ${bed.occupied ? 'is-occupied' : 'is-vacant'}`}>
-                  <BedSingle size={16} aria-hidden="true" /><strong>{bed.code}</strong><span>{bed.occupied ? 'Occupied' : 'Vacant'}</span>
-                </span>}</li>)}</ul>}
-    </section>
-    {viewing && <BedPatientDialog admission={viewing} onClose={() => setViewing(null)} onOpenPatientList={onOpenPatientList} />}
-    {admitting && <AdmitDialog request={admitting} ward={ward} onOpenPatientList={onOpenPatientList}
-      onClose={() => {
-        setAdmitting(null)
-        refresh()
-      }}
-      onAdmitted={({ request, admission }) => {
-        refresh()
-        onNotice(`${request.patient_name} was admitted to bed ${admission.bed} as ${admission.admission_number}.`)
-      }} />}
-  </>
-}

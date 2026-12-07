@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Accessibility, ArrowLeftRight, Building2, ChevronDown, ChevronRight, CircleUserRound, FilePen, HeartPulse,
-  History, House, LayoutDashboard, Link2, ListTodo, Lock, LogOut, Menu, MonitorCheck, PanelLeftClose, PanelLeftOpen, Settings,
-  TriangleAlert, UsersRound, X,
+  ArrowLeftRight, BedSingle, Building2, ChevronDown, ChevronRight, CircleUserRound, FilePen, HeartPulse,
+  History, House, Lock, LogOut, Menu, MonitorCheck, PanelLeftClose, PanelLeftOpen, UsersRound, X,
 } from 'lucide-react'
 import { api } from './api'
-import { AdmissionPage, AdmissionRequestPage } from './AdmissionRequests.jsx'
+import { AdmissionPage } from './AdmissionRequests.jsx'
 import ClinicalOrders from './ClinicalOrders.jsx'
 import { DischargePage, DischargedPatientsPage } from './DischargeModules.jsx'
 import PatientList, { patientListState } from './PatientList.jsx'
@@ -15,27 +14,27 @@ import WardList from './WardList.jsx'
 
 /** Inpatient tiles, in the order of the NHIMS Inpatient screen. Nursing WorkBench opens a menu instead of a page. */
 const modules = {
-  'admission-request': { label: 'Admission Request', icon: FilePen, view: AdmissionRequestPage },
-  admission: { label: 'Admission', icon: Accessibility, view: AdmissionPage },
+  admission: { label: 'Admission', icon: FilePen, view: AdmissionPage },
   'final-discharge': { label: 'Discharge', icon: UsersRound, view: DischargePage },
   transfer: { label: 'Transfer', icon: ArrowLeftRight, view: TransferPage },
-  workbench: { label: 'Nursing WorkBench', icon: MonitorCheck },
+  // workbench: { label: 'Nursing WorkBench', icon: MonitorCheck },
   'discharged-patients': { label: 'Discharged Patients', icon: History, view: DischargedPatientsPage },
 }
 const workbenchLinks = [['patients', 'Patient List'], ['wards', 'Ward List']]
-const headerLinks = [['Tasks', ListTodo], ['Alerts', TriangleAlert], ['Quick Links', Link2], ['Settings', Settings], ['Dashboard', LayoutDashboard]]
 const inpatientMenu = ['Inpatient', 'Reports', 'Mis', 'Masters', 'Transactions']
 const inpatientCrumb = ['Inpatient', 'inpatient']
 /** Breadcrumbs after Home: [label, page] pairs; the last one is the current page. */
 const trails = {
   home: [],
-  inpatient: [['Inpatient']],
+  admission: [['Admission']],
+  // inpatient: [['Inpatient']],
   patients: [inpatientCrumb, ['Nursing WorkBench'], ['Patient List']],
   wards: [inpatientCrumb, ['Nursing WorkBench'], ['Ward List']],
   orders: [inpatientCrumb, ['Nursing WorkBench'], ['Patient List', 'patients'], ['Computerized Physician Order Entry']],
 }
 
 function trailFor(page) {
+  // Use the page-specific breadcrumb when available; other module pages get a generated trail.
   return trails[page] ?? [inpatientCrumb, [modules[page]?.label ?? 'Inpatient']]
 }
 
@@ -73,6 +72,7 @@ function Login({ onLogin, serviceError, onRetry, message }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // Submit credentials to the API and report login/session errors beside the form.
   async function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -92,7 +92,7 @@ function Login({ onLogin, serviceError, onRetry, message }) {
     <section className="login-panel" aria-labelledby="login-title">
       <div className="login-brand">
         <span className="login-mark" aria-hidden="true"><HeartPulse /></span>
-        <h1 id="login-title">WARD</h1>
+        <h1 id="login-title">Wards</h1>
         <p>Inpatient and Ward Management</p>
       </div>
       <form className="login-form" onSubmit={submit}>
@@ -119,6 +119,7 @@ function Login({ onLogin, serviceError, onRetry, message }) {
 const sidebarPage = (page) => (page === 'orders' ? 'patients' : page)
 
 function SidebarLink({ label, icon: Icon, current, collapsed, onSelect }) {
+  // A shared button keeps the sidebar links consistent in expanded and icon-only layouts.
   return <li><button type="button" className="sidebar-link" aria-current={current ? 'page' : undefined}
     title={collapsed ? label : undefined} onClick={onSelect}>
     <Icon aria-hidden="true" /> <span className="sidebar-label">{label}</span>
@@ -129,7 +130,7 @@ function SidebarLink({ label, icon: Icon, current, collapsed, onSelect }) {
  * The left menu: Home, Inpatient and the Inpatient modules. On wide screens it can be
  * narrowed to its icons; on narrow screens it opens over the page from the menu button.
  */
-function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage }) {
+function Sidebar({ page, open, collapsed, onCollapse, onClose, onPage }) {
   const active = sidebarPage(page)
   const link = (key, label, icon, select) => <SidebarLink key={key} label={label} icon={icon} current={active === key}
     collapsed={collapsed} onSelect={select ?? (() => onPage(key))} />
@@ -138,24 +139,15 @@ function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage })
     {open && <button type="button" className="sidebar-backdrop" aria-label="Close the menu" tabIndex={-1} onClick={onClose} />}
     <aside id="app-sidebar" className={`sidebar${open ? ' is-open' : ''}${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-head">
-        <button type="button" className="sidebar-brand" onClick={onHome} title="Home">
-          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">WARD</span>
-        </button>
+        <div className="sidebar-brand">
+          <span className="app-brand-mark" aria-hidden="true"><HeartPulse /></span> <span className="sidebar-label">Wards</span>
+        </div>
         <button type="button" className="sidebar-close" aria-label="Close the menu" onClick={onClose}><X aria-hidden="true" /></button>
       </div>
       <nav className="sidebar-nav" aria-label="Main">
         <ul>
-          {link('patients', 'Patient List', UsersRound)}
-          {link('wards', 'Ward List', Building2)}
-          {Object.entries(modules).filter(([, { view }]) => view).map(([key, { label, icon }]) => link(key, label, icon))}
+          {workbenchLinks.map(([key, label]) => link(key, label, key === 'patients' ? UsersRound : Building2))}
         </ul>
-        {/* On narrow screens the header's links move here, since the top bar has no room for them. */}
-        <p className="sidebar-section sidebar-more"><span className="sidebar-label">More</span></p>
-        <ul className="sidebar-more">{headerLinks.map(([label, Icon]) => <li key={label}>
-          <button type="button" className="sidebar-link" aria-disabled="true" title={NOT_AVAILABLE}>
-            <Icon aria-hidden="true" /> <span className="sidebar-label">{label}</span>
-          </button>
-        </li>)}</ul>
       </nav>
       <button type="button" className="sidebar-collapse" aria-pressed={collapsed} onClick={onCollapse}
         title={collapsed ? 'Show menu labels' : undefined}>
@@ -167,39 +159,37 @@ function Sidebar({ page, open, collapsed, onCollapse, onClose, onHome, onPage })
 }
 
 /** Top bar: the page title over its breadcrumbs, the ward choice, the header links, and the user menu. */
-function Topbar({ title, page, menuOpen, onMenu, onPage, tools, session, onLogout }) {
+function Topbar({ title, page, menuOpen, onMenu, tools, session, onLogout }) {
+  // Compose the responsive menu toggle, current-page context, page tools, and account controls.
   return <header className="topbar">
     <button type="button" className="topbar-menu" aria-label="Open the menu" aria-expanded={menuOpen} aria-controls="app-sidebar"
       onClick={onMenu}><Menu aria-hidden="true" /></button>
     <div className="topbar-heading">
       <p className="topbar-title">{title}</p>
-      <Breadcrumbs page={page} onPage={onPage} />
+      {page === 'patients' ? <p className="topbar-description">Managed admitted patients and their records.</p>
+        : page === 'wards' ? <p className="topbar-description">Monitor ward occupancy, bed availability, and patients under IP care.</p>
+          : <Breadcrumbs page={page} />}
     </div>
     <div className="topbar-tools">
       {tools}
-      <span className="topbar-links">{headerLinks.map(([label, Icon]) => <button key={label} type="button" className="topbar-icon"
-        aria-label={label} aria-disabled="true" title={`${label}: ${NOT_AVAILABLE}`}><Icon aria-hidden="true" /></button>)}</span>
       <UserMenu session={session} onLogout={onLogout} />
     </div>
   </header>
 }
 
-function Breadcrumbs({ page, onPage }) {
+function Breadcrumbs({ page }) {
+  // Show only the current page label; parent pages remain accessible from the sidebar.
   const trail = trailFor(page)
+  const label = trail.length ? trail[trail.length - 1][0] : 'Home'
   return <nav className="breadcrumbs" aria-label="Breadcrumb">
     <ol>
-      <li>{trail.length
-        ? <button type="button" onClick={() => onPage('home')}><House aria-hidden="true" /> Home</button>
-        : <span aria-current="page"><House aria-hidden="true" /> Home</span>}</li>
-      {trail.map(([label, target], index) => <li key={label}>
-        {index === trail.length - 1 ? <span aria-current="page">{label}</span>
-          : target ? <button type="button" onClick={() => onPage(target)}>{label}</button> : <span>{label}</span>}
-      </li>)}
+      <li><span aria-current="page">{page === 'home' && <House aria-hidden="true" />} {label}</span></li>
     </ol>
   </nav>
 }
 
 function UserMenu({ session, onLogout }) {
+  // The shared popup hook handles dismissal; this menu adds account details and logout.
   const popup = usePopup()
   return <div className="user-menu" ref={popup.container} onBlur={popup.onBlur}>
     <button ref={popup.trigger} type="button" className="user-menu-button" aria-expanded={popup.open} aria-controls="user-menu-panel"
@@ -217,37 +207,12 @@ function UserMenu({ session, onLogout }) {
   </div>
 }
 
-function HomePage({ session, onOpen }) {
-  return <div className="home-page">
-    <section className="welcome-card">
-      <span className="user-avatar is-large" aria-hidden="true">{initials(session.user.name)}</span>
-      <div>
-        <h1 className="home-title">Welcome, {session.user.name}</h1>
-        {!session.wards.length && <p className="home-description">You have no ward assignment yet.</p>}
-      </div>
-    </section>
-    <h2 className="section-title">Modules</h2>
-    <ul className="home-modules" aria-label="Modules">
-      <li><button type="button" className="home-module" onClick={onOpen}>
-        <span className="home-module-text">
-          <span className="home-module-label">Inpatient</span>
-          <span className="home-module-description">Record administrative and clinical activities</span>
-        </span>
-        <ChevronRight className="home-module-go" aria-hidden="true" />
-      </button></li>
-    </ul>
-    {session.wards.length > 0 && <>
-      <h2 className="section-title">Assigned Wards</h2>
-      <ul className="ward-cards" aria-label="Assigned wards">
-        {session.wards.map((ward) => <li key={ward.id} className="ward-card">
-          <span className="ward-card-icon" aria-hidden="true"><Building2 /></span> {ward.name}
-        </li>)}
-      </ul>
-    </>}
-  </div>
+function HomePage() {
+  return <div className="home-page" />
 }
 
 function TileFace({ label, icon: Icon, children }) {
+  // Keep the icon/title layout identical for regular tiles and the WorkBench dropdown tile.
   return <>
     <span className="module-tile-icon" aria-hidden="true"><Icon /></span>
     <span className="module-tile-title">{label}{children}</span>
@@ -282,8 +247,10 @@ function WorkbenchTile({ module, onPage }) {
 }
 
 function InpatientPage({ onPage }) {
+  // Display the available inpatient modules; the WorkBench tile opens its own submenu.
   return <div className="inpatient-page">
     <header className="module-banner">
+      <span className="module-banner-icon" aria-hidden="true"><BedSingle /></span>
       <div><h1>Inpatient</h1><p>Record administrative and clinical activities</p></div>
     </header>
     <div className="inpatient-layout">
@@ -303,12 +270,13 @@ function InpatientPage({ onPage }) {
 }
 
 export default function App() {
+  // Keep shared application state here so navigation and child pages stay in sync.
   const [session, setSession] = useState(null)
   const [starting, setStarting] = useState(true)
   const [serviceError, setServiceError] = useState('')
   const [loginMessage, setLoginMessage] = useState('')
   const [wardId, setWardId] = useState('')
-  const [page, setPage] = useState('patients')
+  const [page, setPage] = useState('home')
   const [selection, setSelection] = useState(null)
   const [listState, setListState] = useState(() => patientListState())
   const [notice, setNotice] = useState('')
@@ -318,14 +286,17 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ipwards.sidebarCollapsed') === 'true')
   const main = useRef(null)
   const ward = session?.wards.find((entry) => String(entry.id) === wardId)
+  const allWards = wardId === 'all'
+  const activeWard = ward ?? (allWards ? session?.wards[0] : undefined)
   const ModuleView = modules[page]?.view
   const trail = trailFor(page)
   const title = trail.length ? trail[trail.length - 1][0] : 'Home'
 
+  // Apply a valid session and reset page-specific state when logging in or restoring a session.
   function begin(data) {
     if (!data?.user) return
     setSession(data)
-    setWardId(data.wards.length ? String(data.wards[0].id) : '')
+    setWardId(data.wards.length ? 'all' : '')
     setPage('patients')
     setSelection(null)
     setListState(patientListState())
@@ -335,6 +306,7 @@ export default function App() {
     setLeaving(null)
   }
 
+  // Restore the existing login session, or expose a retryable service error if the API is down.
   async function start() {
     setStarting(true)
     setServiceError('')
@@ -348,6 +320,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    // Load the session once on mount and clear local login state if the API reports expiry.
     start()
     function ended() {
       setSession(null)
@@ -360,22 +333,12 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    function onPopState(event) {
-      const target = event.state?.page || window.location.hash.slice(1) || 'patients'
-      setMenuOpen(false)
-      setSelection(null)
-      setPage(target)
-      setNotice('')
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-
-  useEffect(() => {
-    document.title = `${title} | WARD`
+    // Keep the browser tab title aligned with the visible page.
+    document.title = `${title} | IP/Wards`
   }, [title])
 
   useEffect(() => {
+    // Let Escape close the mobile sidebar and return keyboard focus to its opener.
     if (!menuOpen) return undefined
     const escape = (event) => {
       if (event.key !== 'Escape') return
@@ -387,6 +350,7 @@ export default function App() {
   }, [menuOpen])
 
   function toggleCollapsed() {
+    // Persist the desktop sidebar preference so it survives a page reload.
     localStorage.setItem('ipwards.sidebarCollapsed', String(!collapsed))
     setCollapsed(!collapsed)
   }
@@ -402,13 +366,13 @@ export default function App() {
     else action()
   }
 
+  // Centralize page changes, optional list/admission selection, notice clearing, and scroll reset.
   function show(next, { list, admission } = {}) {
     setMenuOpen(false)
     guard(() => {
       if (list) setListState(list)
       setSelection(next === 'orders' ? admission : null)
       setPage(next)
-      if (next !== page) window.history.pushState({ page: next }, '', `#${next}`)
       setNotice('')
       window.scrollTo(0, 0)
     })
@@ -416,13 +380,21 @@ export default function App() {
 
   /** Menus open the Patient List with its default criteria; Back To Patient List keeps the last search. */
   function openPage(next) {
+    if ((next === 'admission' || next === 'patients') && session?.wards.length) {
+      setWardId('all')
+    } else if (wardId === 'all' && next !== 'admission' && next !== 'patients' && session?.wards.length) {
+      setWardId(String(session.wards[0].id))
+    }
     show(next, next === 'patients' ? { list: patientListState() } : {})
   }
 
+  // Open the patient list with a specific ward and admission status preselected.
   function openPatientList(status, wardKey) {
+    setWardId(String(wardKey))
     show('patients', { list: patientListState({ status, ward: String(wardKey) }) })
   }
 
+  // End the server session, preserving the page if logout fails for a non-session reason.
   function logout() {
     guard(async () => {
       try {
@@ -435,39 +407,47 @@ export default function App() {
     })
   }
 
-  if (starting) return <main className="app-loading" role="status">Opening WARD…</main>
+  // Show startup and login screens before rendering the authenticated application shell.
+  if (starting) return <main className="app-loading" role="status">Opening IP/Wards…</main>
   if (!session) return <Login onLogin={begin} serviceError={serviceError} onRetry={start} message={loginMessage} />
 
+  // Select the page component from the current route-like page key.
   let content
   if (page === 'home') {
-    content = <HomePage session={session} onOpen={() => show('inpatient')} />
+    content = <HomePage />
   } else if (page === 'inpatient') {
     content = <InpatientPage onPage={openPage} />
   } else if (page === 'patients') {
-    content = <PatientList session={session} state={listState} onState={setListState} onNotice={setNotice}
+    content = <PatientList session={session} ward={allWards ? undefined : activeWard} state={listState} onState={setListState} onNotice={setNotice}
       onOpenOrders={(admission) => show('orders', { admission })} />
   } else if (page === 'wards') {
     content = <WardList wards={session.wards} onOpen={(wardKey, status) => openPatientList(status, wardKey)} />
   } else if (page === 'orders' && selection) {
     content = <ClinicalOrders key={selection.id} admission={selection} session={session} onBack={() => show('patients')} onDirty={setUnsaved} />
   } else if (ModuleView) {
-    content = ward ? <div className="page-content"><ModuleView key={`${page}:${ward.id}`} ward={ward} wards={session.wards} onWard={(id) => setWardId(String(id))} onNotice={setNotice}
-      onOpenPatientList={(status = READY) => openPatientList(status, ward.id)} /></div>
+    const showAllWards = page === 'admission' && allWards
+    content = showAllWards || activeWard ? <div className="page-content"><ModuleView
+      key={`${page}:${showAllWards ? 'all' : activeWard.id}`} ward={showAllWards ? null : activeWard}
+      allWards={showAllWards} wards={session.wards} onNotice={setNotice} staffName={session.user.name}
+      onOpenPatientList={(status = READY, wardKey = activeWard.id) => openPatientList(status, wardKey)} /></div>
       : <div className="empty-state"><h1>No ward assignment</h1><p>Contact your system administrator to request ward access.</p></div>
   }
 
+  // WorkBench pages share layout styling; module pages also need the active ward selector.
   const workbenchPage = page === 'patients' || page === 'wards' || page === 'orders'
-  const wardChoice = ModuleView && session.wards.length > 0 && <label className="ward-select">Ward
+  const wardChoice = (ModuleView || page === 'patients') && session.wards.length > 0 && <label className="ward-select">Ward
     <select value={wardId} onChange={(event) => { setWardId(event.target.value); setNotice('') }}>
+      {(page === 'admission' || page === 'patients') && <option value="all">All wards</option>}
       {session.wards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
     </select>
   </label>
+  // Build the authenticated shell: sidebar, top bar, page content, and unsaved-order confirmation.
   return <div className={`app-frame${collapsed ? ' is-collapsed' : ''}`}>
     <a className="skip-link" href="#main">Skip to main content</a>
     <Sidebar page={page} open={menuOpen} collapsed={collapsed} onCollapse={toggleCollapsed} onClose={() => setMenuOpen(false)}
-      onHome={() => show('home')} onPage={openPage} />
+      onPage={openPage} />
     <div className="app-body">
-      <Topbar title={title} page={page} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} onPage={(target) => show(target)}
+      <Topbar title={title} page={page} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)}
         tools={wardChoice} session={session} onLogout={logout} />
       <main id="main" ref={main} tabIndex={-1} className={`app-main ${workbenchPage ? 'is-workbench' : `is-${ModuleView ? 'module' : page}`}`}>
         {notice && <div className="alert notice" role="status"><span>{notice}</span>
